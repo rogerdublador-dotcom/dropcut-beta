@@ -1,0 +1,5 @@
+{
+  "betaApiUrl": "https://dropcut-beta-gate.dropcut-rhfilmes.workers.dev",
+  "trialHours": 48,
+  "strictOnlineOnly": true
+}

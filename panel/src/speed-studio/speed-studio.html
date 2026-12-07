@@ -1,0 +1,214 @@
+<div class="spd-hero-card">
+          <div class="card-title">
+            <span>Speed Studio — Beta em Teste</span>
+            <div style="display:flex;align-items:center;">
+              <span class="badge amber" style="margin-right:5px;">BETA EM TESTE</span>
+              <span id="spd-engine-badge" class="badge cyan">PRONTO</span>
+            </div>
+          </div>
+
+          <div id="spd-sel-banner" class="source-banner ready" style="white-space:normal;line-height:1.35;margin-bottom:8px;">
+            Selecione 1 ou mais takes na timeline e escolha um preset abaixo para aplicar direto no clipe ou por Camada de Ajuste FX.
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-size:10.5px;color:#e2e8f0;font-weight:700;">Presets (Cinematic &amp; Action):</span>
+            <div class="sfx-cat-row" style="margin-bottom:0;flex:1;justify-content:flex-end;">
+              <div data-spdstyle="all" class="sfx-cat-pill spd-style-pill active" role="button" style="margin-bottom:0;">Todos</div>
+              <div data-spdstyle="cinematic" class="sfx-cat-pill spd-style-pill" role="button" style="margin-bottom:0;">Cinematic</div>
+              <div data-spdstyle="action" class="sfx-cat-pill spd-style-pill" role="button" style="margin-bottom:0;">Action</div>
+              <div data-spdstyle="custom" class="sfx-cat-pill spd-style-pill" role="button" style="margin-bottom:0;">Meus</div>
+            </div>
+          </div>
+
+          <div id="spd-preset-grid" class="fx-grid" style="margin-bottom:4px;"></div>
+
+          <div id="btn-spd-apply-hero" class="btn-primary" role="button" tabindex="0" style="margin-top:4px;margin-bottom:6px;background-color:#0e7490;border-color:#67e8f9;border-bottom-color:#0369a1;">
+            <span>Aplicar Speed Ramp Real (Turbo GPU • 1-2s)</span>
+          </div>
+
+          <div class="split-tl-row" style="margin-bottom:4px;">
+            <div id="btn-spd-adj-layer" class="split-tl-btn" role="button" tabindex="0" style="flex:1.15;border-color:#06b6d4;background-color:#082c3a;color:#a5f3fc;">
+              <span>+ Camada de Ajuste FX (0s)</span>
+            </div>
+            <div id="btn-spd-apply-direct" class="split-tl-btn" role="button" tabindex="0" style="flex:0.95;border-color:#2e3c68;">
+              <span>Tentar Nativo UXP</span>
+            </div>
+            <div id="btn-spd-capture-sel" class="split-tl-btn" role="button" tabindex="0" style="flex:0.75;border-color:#2e3c68;">
+              <span>Ler Seleção</span>
+            </div>
+          </div>
+
+          <div id="spd-report-box" style="display:none;margin-top:7px;padding:8px;border-radius:9px;background-color:#090e1c;border:1px solid #263561;font-size:10.5px;line-height:1.4;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Curve Editor (v(t))</span>
+            <span id="spd-active-preset-badge" class="badge cyan">Smooth Flow</span>
+          </div>
+
+          <div class="spd-curve-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <span style="font-size:9.5px;color:#94a3b8;">Arraste pontos e alças amarelas (duplo clique cria ponto)</span>
+              <span id="btn-spd-reset-curve" style="font-size:10px;color:#22d3ee;font-weight:700;cursor:pointer;">Restaurar</span>
+            </div>
+            <div id="spd-curve-svg-wrap" class="spd-svg-wrap"></div>
+
+            <div class="spd-metrics-row">
+              <div class="spd-metric-cell"><span id="spd-m-src" class="spd-metric-val">4.00s</span><span class="spd-metric-lbl">Origem</span></div>
+              <div class="spd-metric-cell"><span id="spd-m-out" class="spd-metric-val">4.00s</span><span class="spd-metric-lbl">Saída Final</span></div>
+              <div class="spd-metric-cell"><span id="spd-m-min" class="spd-metric-val">0.45x</span><span class="spd-metric-lbl">Mínima</span></div>
+              <div class="spd-metric-cell"><span id="spd-m-max" class="spd-metric-val">1.80x</span><span class="spd-metric-lbl">Máxima</span></div>
+              <div class="spd-metric-cell"><span id="spd-m-avg" class="spd-metric-val">1.00x</span><span class="spd-metric-lbl">Média</span></div>
+            </div>
+          </div>
+
+          <div id="spd-point-toolbar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:7px;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;">
+              <span id="spd-sel-point-label" style="font-size:10px;color:#67e8f9;font-weight:700;margin-right:6px;">Ponto: 1.00x</span>
+              <div data-segmode="bezier" class="sfx-cat-pill spd-segmode-pill active" role="button" style="margin-bottom:0;">Bézier</div>
+              <div data-segmode="smooth" class="sfx-cat-pill spd-segmode-pill" role="button" style="margin-bottom:0;">Suave</div>
+              <div data-segmode="linear" class="sfx-cat-pill spd-segmode-pill" role="button" style="margin-bottom:0;">Linear</div>
+              <div data-segmode="step" class="sfx-cat-pill spd-segmode-pill" role="button" style="margin-bottom:0;">Degrau</div>
+            </div>
+            <div style="display:flex;align-items:center;">
+              <div id="btn-spd-add-point" class="tl-mini-btn" role="button" style="margin-left:0;">+ Ponto</div>
+              <div id="btn-spd-del-point" class="tl-mini-btn danger" role="button">- Ponto</div>
+            </div>
+          </div>
+
+          <div class="search-row" style="margin-bottom:0;">
+            <input id="spd-custom-name" type="text" class="session-select search-row-input" placeholder="Nome da sua curva personalizada..." />
+            <div id="btn-spd-save-preset" class="chip-btn search-row-btn" role="button">Salvar Curva</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Smart Speed Ramp</span>
+            <span id="spd-style-badge" class="badge cyan">CINEMATIC</span>
+          </div>
+
+          <div class="spd-slider-grid">
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Vel. Inicial</span><span id="spd-val-start" class="spd-slider-val">1.40x</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="startSpeed" data-spddelta="-0.2" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-start" class="spd-bar-fill"></div></div>
+                <div data-spdparam="startSpeed" data-spddelta="0.2" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Vel. Final</span><span id="spd-val-end" class="spd-slider-val">1.30x</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="endSpeed" data-spddelta="-0.2" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-end" class="spd-bar-fill"></div></div>
+                <div data-spdparam="endSpeed" data-spddelta="0.2" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Vel. Mínima</span><span id="spd-val-min" class="spd-slider-val">0.45x</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="minSpeed" data-spddelta="-0.05" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-min" class="spd-bar-fill"></div></div>
+                <div data-spdparam="minSpeed" data-spddelta="0.05" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Vel. Máxima</span><span id="spd-val-max" class="spd-slider-val">1.8x</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="maxSpeed" data-spddelta="-0.4" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-max" class="spd-bar-fill"></div></div>
+                <div data-spdparam="maxSpeed" data-spddelta="0.4" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Ponto Acel.</span><span id="spd-val-accel" class="spd-slider-val">18%</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="accelPointU" data-spddelta="-0.03" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-accel" class="spd-bar-fill"></div></div>
+                <div data-spdparam="accelPointU" data-spddelta="0.03" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Ponto Desacel.</span><span id="spd-val-decel" class="spd-slider-val">50%</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="decelPointU" data-spddelta="-0.04" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-decel" class="spd-bar-fill"></div></div>
+                <div data-spdparam="decelPointU" data-spddelta="0.04" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Suave ↔ Abrupta</span><span id="spd-val-sharp" class="spd-slider-val">15%</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="sharpness" data-spddelta="-10" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-sharp" class="spd-bar-fill"></div></div>
+                <div data-spdparam="sharpness" data-spddelta="10" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+            <div class="spd-slider-cell">
+              <div class="spd-slider-top"><span>Intensidade</span><span id="spd-val-int" class="spd-slider-val">100%</span></div>
+              <div class="spd-step-row">
+                <div data-spdparam="intensityPct" data-spddelta="-10" class="spd-step-btn" role="button">-</div>
+                <div class="spd-bar-track"><div id="spd-bar-int" class="spd-bar-fill"></div></div>
+                <div data-spdparam="intensityPct" data-spddelta="10" class="spd-step-btn" role="button">+</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="spd-toggle-reverse" class="toggle-row" role="button" tabindex="0" style="margin-top:2px;margin-bottom:0;">
+            <div class="toggle-left"><span class="toggle-text">Ativar Trecho Reverse Flow (Ida → Volta → Ida)</span></div>
+            <div id="spd-switch-reverse" class="toggle-switch"><div class="toggle-knob"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Lote &amp; Render GPU (Opcional)</span>
+            <span id="spd-batch-badge" class="badge">0 CLIPES</span>
+          </div>
+
+          <div id="spd-warnings-box" class="source-banner warn" style="display:none;white-space:normal;line-height:1.35;margin-bottom:7px;"></div>
+          <div id="spd-batch-list" class="stems-list" style="margin-bottom:8px;">
+            <div class="empty-box">Clique em "Ler Seleção" no topo para listar os clipes em lote.</div>
+          </div>
+
+          <div style="font-size:10px;color:#94a3b8;font-weight:700;margin-bottom:4px;">Qualidade / Interpolação (se usar Render GPU):</div>
+          <div class="preset-pills" style="margin-bottom:6px;">
+            <div data-spdinterp="fast" class="preset-pill spd-interp-pill active" role="button">Turbo GPU (1-2s)</div>
+            <div data-spdinterp="blend" class="preset-pill spd-interp-pill" role="button">Suave (Blend)</div>
+            <div data-spdinterp="optical" class="preset-pill spd-interp-pill" role="button">Optical Flow (Lento)</div>
+          </div>
+
+          <div class="preset-pills" style="margin-bottom:6px;">
+            <div data-spdaudio="sync-pitch-keep" class="preset-pill spd-audio-pill active" role="button">Áudio Sync</div>
+            <div data-spdaudio="sync-pitch-shift" class="preset-pill spd-audio-pill" role="button">Varispeed</div>
+            <div data-spdaudio="mute" class="preset-pill spd-audio-pill" role="button">Sem Áudio</div>
+          </div>
+
+          <div class="preset-pills" style="margin-bottom:8px;">
+            <div data-spdcodec="h264-fast" class="preset-pill spd-codec-pill active" role="button">MP4 GPU</div>
+            <div data-spdcodec="h264-high" class="preset-pill spd-codec-pill" role="button">MP4 Alta</div>
+            <div data-spdcodec="prores-422" class="preset-pill spd-codec-pill" role="button">MOV ProRes</div>
+          </div>
+
+          <div id="spd-toggle-timeline" class="toggle-row" role="button" tabindex="0" style="margin-bottom:8px;">
+            <div class="toggle-left"><span class="toggle-text">Importar na Bin e Inserir Acima na Timeline (V2+)</span></div>
+            <div id="spd-switch-timeline" class="toggle-switch on"><div class="toggle-knob"></div></div>
+          </div>
+
+          <div class="split-tl-row" style="margin-bottom:6px;">
+            <div id="btn-spd-apply" class="btn-secondary" role="button" tabindex="0" style="flex:1;margin-bottom:0;border-color:#7c3aed;background-color:#1f113a;color:#ede9fe;">
+              <span id="spd-apply-label">Renderizar Novo Arquivo (Turbo GPU)</span>
+            </div>
+            <div id="btn-spd-cancel" class="split-tl-btn danger" role="button" tabindex="0" style="display:none;flex:0.42;">
+              <span>Cancelar</span>
+            </div>
+          </div>
+
+          <div id="spd-progress-wrap" class="progress-wrap">
+            <div class="progress-track"><div id="spd-progress-fill" class="progress-fill"></div></div>
+            <div class="progress-label"><span id="spd-progress-stage">Aguardando...</span><span id="spd-progress-pct">0%</span></div>
+          </div>
+        </div>

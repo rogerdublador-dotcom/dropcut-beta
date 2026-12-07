@@ -1,0 +1,24 @@
+{
+  "brand": "DropCut",
+  "tagline": "Event, Live Show & Aftermovie Studio",
+  "taglinePt": "Eventos • Shows/DVD • Aftermovies",
+  "pluginId": "com.dropcut.premiere",
+  "colors": {
+    "bgObsidian": "#0D0D14",
+    "surfaceCarbon": "#151521",
+    "surfaceElevated": "#1E1E2E",
+    "borderSubtle": "#2B2B40",
+    "textPrimary": "#F8FAFC",
+    "textSecondary": "#94A3B8",
+    "dropCyan": "#22D3EE",
+    "pulseViolet": "#7C3AED",
+    "laserRose": "#F43F5E",
+    "signalEmerald": "#10B981",
+    "warnAmber": "#F59E0B"
+  },
+  "typography": {
+    "display": "Space Grotesk, Segoe UI, sans-serif",
+    "ui": "Inter, Segoe UI, system-ui, sans-serif",
+    "mono": "JetBrains Mono, Consolas, monospace"
+  }
+}

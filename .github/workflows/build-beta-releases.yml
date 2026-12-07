@@ -1,0 +1,68 @@
+name: Build DropCut Beta (.dmg / .exe)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Qual instalador gerar"
+        type: choice
+        default: "macos-only"
+        options:
+          - macos-only
+          - both
+      beta_api_url:
+        description: "URL do Cloudflare Worker (opcional — ja vem configurada em engine/beta-config.json)"
+        required: false
+        default: ""
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Configure Beta API URL (if provided)
+        if: ${{ inputs.beta_api_url != '' }}
+        run: |
+          printf '{"betaApiUrl":"%s","trialHours":48,"strictOnlineOnly":true}\n' "${{ inputs.beta_api_url }}" > engine/beta-config.json
+      - name: Build Mac DMG (.dmg)
+        run: |
+          chmod +x scripts/build-mac-dmg.sh
+          ./scripts/build-mac-dmg.sh
+      - name: Upload Mac .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropCut-Beta-Mac
+          path: releases/DropCut-Beta-Mac.dmg
+
+  build-windows:
+    if: ${{ inputs.target == 'both' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Configure Beta API URL (if provided)
+        if: ${{ inputs.beta_api_url != '' }}
+        shell: pwsh
+        run: |
+          @{ betaApiUrl = "${{ inputs.beta_api_url }}"; trialHours = 48; strictOnlineOnly = $true } | ConvertTo-Json | Set-Content engine/beta-config.json
+      - name: Build Panel & Engine
+        run: |
+          npm --prefix panel ci
+          npm --prefix panel run build
+          npm --prefix engine ci
+          npm --prefix engine run build
+      - name: Build Windows Installer (.exe)
+        run: node scripts/build-win-exe.mjs
+      - name: Upload Windows .exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropCut-Beta-Win64
+          path: releases/DropCut-Beta-Setup-Win64.exe

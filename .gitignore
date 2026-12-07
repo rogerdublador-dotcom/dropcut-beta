@@ -1,0 +1,10 @@
+node_modules/
+dist/
+_ref-uxp-samples/
+.env
+*.log
+temp/
+output-stems/
+releases/
+.wrangler/
+engine/assets/overlays/

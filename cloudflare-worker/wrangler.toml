@@ -1,0 +1,15 @@
+name = "dropcut-beta-gate"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+
+# Crie o KV com: npx wrangler kv namespace create BETA_KV
+# e substitua o id abaixo antes de rodar: npx wrangler deploy
+[[kv_namespaces]]
+binding = "BETA_KV"
+id = "0032c851356a46ae8d1660cec80c0c74"
+
+[vars]
+# Opcional: defina via secrets:
+# npx wrangler secret put ADMIN_TOKEN
+# npx wrangler secret put OWNER_KEY
+# npx wrangler secret put FEEDBACK_WEBHOOK_URL

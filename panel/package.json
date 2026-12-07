@@ -1,0 +1,21 @@
+{
+  "name": "aftersuite-uxp-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "vite build",
+    "dev": "concurrently -k -n vite,types \"vite build --watch\" \"tsc --watch --noEmit --preserveWatchOutput\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@adobe/cc-ext-uxp-types": "^7.3.1",
+    "@adobe/premierepro": "^27.0.0",
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.2.1",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0"
+  }
+}
