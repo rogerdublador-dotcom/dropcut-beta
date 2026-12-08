@@ -27,16 +27,13 @@ mkdir -p "$RELEASES_DIR" "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/
 
 npm --prefix "$ROOT/engine" ci --no-audit --no-fund
 npm --prefix "$ROOT/engine" run build
+npm --prefix "$ROOT/engine" prune --omit=dev --no-audit --no-fund
 
 cp -R "$ROOT/engine/dist" "$APP_DIR/Contents/Resources/payload/engine/dist"
 cp "$ROOT/engine/package.json" "$APP_DIR/Contents/Resources/payload/engine/package.json"
 [ -f "$ROOT/engine/beta-config.json" ] && cp "$ROOT/engine/beta-config.json" "$APP_DIR/Contents/Resources/payload/engine/beta-config.json"
 
-for pkg in demucs ffmpeg-static onnxruntime-node; do
-  if [ -d "$ROOT/engine/node_modules/$pkg" ]; then
-    cp -R "$ROOT/engine/node_modules/$pkg" "$APP_DIR/Contents/Resources/payload/engine/node_modules/$pkg"
-  fi
-done
+cp -R "$ROOT/engine/node_modules/." "$APP_DIR/Contents/Resources/payload/engine/node_modules/"
 rm -rf "$APP_DIR/Contents/Resources/payload/engine/node_modules/onnxruntime-node/bin/napi-v6/win32"
 rm -rf "$APP_DIR/Contents/Resources/payload/engine/node_modules/onnxruntime-node/bin/napi-v6/linux"
 find "$APP_DIR/Contents/Resources/payload/engine" -type f \( -name "*.map" -o -name "*.d.ts" \) -delete || true
@@ -62,7 +59,22 @@ chmod +x "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp"
 
 cp "$RELEASES_DIR/DropCut-Premiere.ccx" "$APP_DIR/Contents/Resources/payload/DropCut-Premiere.ccx"
 
-echo "[4/5] Montando Install DropCut Beta.app (instalacao silenciosa + tela de login)..."
+echo "[4/5] Montando Install DropCut Beta.app (v1.0 • @rogerhenriqueofficial)..."
+mkdir -p "$APP_DIR/Contents/Resources"
+ICON_PNG="$ROOT/scripts/assets/dropcut-icon-256.png"
+if [ -f "$ICON_PNG" ] && command -v iconutil >/dev/null 2>&1; then
+  ICONSET="$STAGING/AppIcon.iconset"
+  mkdir -p "$ICONSET"
+  sips -z 16 16     "$ICON_PNG" --out "$ICONSET/icon_16x16.png" >/dev/null 2>&1 || true
+  sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_16x16@2x.png" >/dev/null 2>&1 || true
+  sips -z 32 32     "$ICON_PNG" --out "$ICONSET/icon_32x32.png" >/dev/null 2>&1 || true
+  sips -z 64 64     "$ICON_PNG" --out "$ICONSET/icon_32x32@2x.png" >/dev/null 2>&1 || true
+  sips -z 128 128   "$ICON_PNG" --out "$ICONSET/icon_128x128.png" >/dev/null 2>&1 || true
+  sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_128x128@2x.png" >/dev/null 2>&1 || true
+  sips -z 256 256   "$ICON_PNG" --out "$ICONSET/icon_256x256.png" >/dev/null 2>&1 || true
+  iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null 2>&1 || true
+fi
+
 cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -73,9 +85,11 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIdentifier</key>
   <string>com.rhfilmes.dropcut.installer</string>
   <key>CFBundleName</key>
-  <string>Install DropCut Beta</string>
+  <string>Install DropCut Beta v1.0</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>0.3.0</string>
+  <string>1.0.0</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
 </dict>
@@ -85,11 +99,14 @@ EOF
 cat > "$APP_DIR/Contents/MacOS/install" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-RES_DIR="$(cd "$(dirname "$0")/../Resources/payload" && pwd)"
+RES_APP_DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
+RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 
-osascript -e 'display notification "Instalando DropCut Engine e plugin Premiere Pro..." with title "DropCut Beta by RH Filmes"' || true
+trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Beta v1.0 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Beta v1.0 — Erro\"" || true' ERR
+
+osascript -e 'display notification "Instalando DropCut Beta v1.0 e plugin Premiere Pro..." with title "DropCut Beta v1.0 by @rogerhenriqueofficial"' || true
 
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
@@ -116,7 +133,7 @@ UXP_EXT="$HOME/Library/Application Support/Adobe/UXP/Plugins/External/com.dropcu
 UXP_INFO_DIR="$HOME/Library/Application Support/Adobe/UXP/PluginsInfo/v1"
 UXP_INFO_FILE="$UXP_INFO_DIR/premierepro.json"
 mkdir -p "$UXP_EXT" "$UXP_INFO_DIR"
-unzip -oq "$DEST/DropCut-Premiere.ccx" -d "$UXP_EXT" || true
+unzip -oq "$DEST/DropCut-Premiere.ccx" -d "$UXP_EXT"
 "$DEST/bin/node" -e '
 const fs = require("fs");
 const p = process.argv[1];
@@ -140,7 +157,7 @@ if (!doc.plugins.some((x) => x && x.pluginId === entry.pluginId)) {
   doc.plugins.push(entry);
   fs.writeFileSync(p, JSON.stringify(doc));
 }
-' "$UXP_INFO_FILE" || true
+' "$UXP_INFO_FILE"
 
 cat > "$LAUNCH_PLIST" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -166,10 +183,11 @@ cat > "$LAUNCH_PLIST" << PLIST
 </plist>
 PLIST
 
-# Create /Applications/DropCut Beta.app so user can open Login/Status anytime
+# Create /Applications/DropCut Beta.app with brand icon so user can open Login/Packs/Status anytime
 LAUNCHER_APP="/Applications/DropCut Beta.app"
-mkdir -p "$LAUNCHER_APP/Contents/MacOS" 2>/dev/null || LAUNCHER_APP="$HOME/Applications/DropCut Beta.app"
-mkdir -p "$LAUNCHER_APP/Contents/MacOS"
+mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources" 2>/dev/null || LAUNCHER_APP="$HOME/Applications/DropCut Beta.app"
+mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources"
+[ -f "$RES_APP_DIR/AppIcon.icns" ] && cp "$RES_APP_DIR/AppIcon.icns" "$LAUNCHER_APP/Contents/Resources/AppIcon.icns" || true
 cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -180,9 +198,11 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIdentifier</key>
   <string>com.rhfilmes.dropcut.launcher</string>
   <key>CFBundleName</key>
-  <string>DropCut Beta</string>
+  <string>DropCut Beta v1.0</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>0.3.0</string>
+  <string>1.0.0</string>
 </dict>
 </plist>
 LPLIST
@@ -205,10 +225,9 @@ for _ in $(seq 1 20); do
   sleep 0.4
 done
 
-# Open Login / Activation screen immediately after install
+trap - ERR
+osascript -e 'display dialog "DropCut Beta v1.0 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Login e selecao de Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Beta)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Beta v1.0 by @rogerhenriqueofficial"' || true
 open "http://127.0.0.1:48720/activate"
-
-osascript -e 'display dialog "DropCut Beta instalado com sucesso!\n\nFaça seu login na janela que acabou de abrir (ou direto no Adobe Premiere Pro > Janela > Extensões > DropCut)." buttons {"OK"} default button "OK" with title "DropCut Beta by RH Filmes"' || true
 EOF
 chmod +x "$APP_DIR/Contents/MacOS/install"
 

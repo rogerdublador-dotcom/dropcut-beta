@@ -2571,7 +2571,7 @@
         </svg>
         <div class="brand">
           <div style="display:flex;align-items:center;">
-            <span class="brand-title">Drop<span>Cut</span> <span style="font-size:10px;font-weight:700;color:#c4b5fd;">by RH Filmes</span></span>
+            <span class="brand-title">Drop<span>Cut</span> <span id="btn-open-welcome-tour" role="button" tabindex="0" title="Ver Tour de Boas-vindas v1.0" style="font-size:10px;font-weight:800;color:#67e8f9;cursor:pointer;">v1.0</span></span>
             <span style="margin-left:6px;padding:1px 6px;border-radius:6px;background-color:#0b354a;border:1.5px solid #22d3ee;color:#a5f3fc;font-family:'Bahnschrift','Segoe UI',sans-serif;font-size:9px;font-weight:800;">BETA</span>
           </div>
           <span class="brand-sub">by @rogerhenriqueofficial</span>
@@ -5265,8 +5265,8 @@
             </svg>
           </div>
           <div>
-            <div class="modal-title" id="beta-gate-title">Bem-vindo ao DropCut Beta!</div>
-            <div style="font-size:10px;color:#67e8f9;font-weight:700;">by RH Filmes • Teste Fechado (48 Horas)</div>
+            <div class="modal-title" id="beta-gate-title">Bem-vindo ao DropCut Beta v1.0!</div>
+            <div style="font-size:10px;color:#67e8f9;font-weight:700;">by @rogerhenriqueofficial • Teste Fechado (48 Horas)</div>
           </div>
         </div>
 
@@ -5348,6 +5348,60 @@
           <div id="btn-beta-fb-close" class="split-tl-btn" role="button" tabindex="0" style="flex:0.5;">
             <span>Fechar</span>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TELA ANIMADA DE BOAS-VINDAS v1.0 (SHOWCASE COMPLETO DO DROPCUT) -->
+    <div id="welcome-tour-modal" class="modal-backdrop" style="z-index:9985;">
+      <div class="modal-card success" style="border:2px solid #22d3ee;background-color:#091022;max-width:380px;">
+        <div class="modal-head" style="margin-bottom:8px;">
+          <div class="modal-ico" style="background-color:#092638;border:2px solid #22d3ee;">
+            <svg viewBox="0 0 48 48" width="22" height="22">
+              <rect x="8" y="19" width="4.2" height="10" rx="2.1" fill="#22D3EE"/>
+              <rect x="14.8" y="12.5" width="4.2" height="23" rx="2.1" fill="#6366F1"/>
+              <rect x="21.9" y="8" width="4.2" height="32" rx="2.1" fill="#A855F7"/>
+              <rect x="29" y="12.5" width="4.2" height="23" rx="2.1" fill="#EC4899"/>
+              <rect x="35.8" y="18" width="4.2" height="12" rx="2.1" fill="#F43F5E"/>
+              <path d="M8 34.5L40 13.5" stroke="#F8FAFC" stroke-width="2.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <div class="modal-title" style="font-size:15px;">Bem-vindo ao DropCut v1.0!</div>
+            <div style="font-size:10px;color:#67e8f9;font-weight:700;">by @rogerhenriqueofficial • Estúdio de Edição no Premiere</div>
+          </div>
+        </div>
+
+        <div class="modal-body" style="margin-bottom:9px;color:#cbd5e1;font-size:11.5px;line-height:1.45;">
+          Obrigado por escolher o <b>DropCut v1.0</b>! Veja tudo o que já está liberado dentro do seu Premiere Pro:
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+          <div class="source-banner ready" style="white-space:normal;line-height:1.35;margin-bottom:0;border-left:3px solid #22d3ee;">
+            <b>Auto Edit IA &amp; Rotação Neural</b> — Decupagem inteligente, melhores takes e verticalização sem perda
+          </div>
+          <div class="source-banner" style="white-space:normal;line-height:1.35;margin-bottom:0;border-left:3px solid #a855f7;">
+            <b>Stems IA, BPM &amp; Grid</b> — Separa voz, bateria, baixo e acha a melhor parte + batidas exatas
+          </div>
+          <div class="source-banner" style="white-space:normal;line-height:1.35;margin-bottom:0;border-left:3px solid #10b981;">
+            <b>SFX, Overlays 1080p, FX &amp; Transições</b> — Pack offline incluso ou importe sua própria pasta de efeitos
+          </div>
+          <div class="source-banner" style="white-space:normal;line-height:1.35;margin-bottom:0;border-left:3px solid #f59e0b;">
+            <b>Speed Studio, LUTs, Presets &amp; Multicam</b> — Curvas de velocidade, color grading IA e downloads YT/IG/TT
+          </div>
+        </div>
+
+        <div class="split-tl-row" style="margin-bottom:6px;">
+          <div id="btn-tour-go-sfx" class="split-tl-btn" role="button" tabindex="0" style="flex:1;border-color:#22d3ee;color:#a5f3fc;">
+            <span>Minha Pasta SFX</span>
+          </div>
+          <div id="btn-tour-go-ov" class="split-tl-btn" role="button" tabindex="0" style="flex:1;border-color:#a855f7;color:#e9d5ff;">
+            <span>Minha Pasta Overlays</span>
+          </div>
+        </div>
+
+        <div id="btn-tour-start" class="btn-primary" role="button" tabindex="0" style="margin-bottom:0;background-color:#0e7490;border-color:#67e8f9;">
+          <span>Começar a Editar no DropCut v1.0!</span>
         </div>
       </div>
     </div>

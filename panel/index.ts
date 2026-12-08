@@ -59,6 +59,7 @@ import {
   extractLutReferenceFrameOnEngine,
   getBetaStatusOnEngine,
   getDownloadJobStatus,
+  getLibraryPrefsOnEngine,
   getLutRefThumbUrl,
   getLutThumbUrl,
   getMulticamJobStatusOnEngine,
@@ -82,6 +83,7 @@ import {
   playerStop,
   prepareOverlayOnEngine,
   processAudioFxOnEngine,
+  saveLibraryPrefsOnEngine,
   scanRotateFolderOnEngine,
   startDownloadOnEngine,
   startMulticamJobOnEngine,
@@ -7408,6 +7410,7 @@ function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false):
     errEl.style.display = "none";
     timerLbl.textContent = st.owner ? "Feedback (Owner)" : `Feedback (${formatBetaRemaining(st.remainingMs)})`;
     $("beta-fb-meta").textContent = `${st.testerName || st.testerLabel || "Testador"} • ${st.platform}`;
+    void maybeShowWelcomeTourOnFirstRun();
     return;
   }
 
@@ -7443,7 +7446,53 @@ async function refreshBetaGate(): Promise<void> {
   }
 }
 
+let welcomeTourChecked = false;
+
+async function maybeShowWelcomeTourOnFirstRun(): Promise<void> {
+  if (welcomeTourChecked) return;
+  welcomeTourChecked = true;
+  try {
+    const prefs = await getLibraryPrefsOnEngine();
+    if (!customSfxDir && prefs.customSfxDir) {
+      customSfxDir = prefs.customSfxDir;
+      safeWritePref("dropcut.customSfxDir", customSfxDir);
+      updateCustomFolderClearButtons();
+    }
+    if (!customOverlayDir && prefs.customOverlayDir) {
+      customOverlayDir = prefs.customOverlayDir;
+      safeWritePref("dropcut.customOverlayDir", customOverlayDir);
+      updateCustomFolderClearButtons();
+    }
+    if (!safeReadPref("dropcut.v1WelcomeSeen") && !prefs.onboardingSeen) {
+      $("welcome-tour-modal").classList.add("open");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function dismissWelcomeTour(): void {
+  $("welcome-tour-modal").classList.remove("open");
+  safeWritePref("dropcut.v1WelcomeSeen", "1");
+  void saveLibraryPrefsOnEngine({ onboardingSeen: true });
+}
+
 function setupBetaModals(): void {
+  $("btn-open-welcome-tour").addEventListener("click", () => {
+    $("welcome-tour-modal").classList.add("open");
+  });
+  $("btn-tour-start").addEventListener("click", () => {
+    dismissWelcomeTour();
+  });
+  $("btn-tour-go-sfx").addEventListener("click", () => {
+    dismissWelcomeTour();
+    $("tab-btn-sfx").click();
+  });
+  $("btn-tour-go-ov").addEventListener("click", () => {
+    dismissWelcomeTour();
+    $("tab-btn-overlays").click();
+  });
+
   $("btn-beta-activate").addEventListener("click", async () => {
     const nameVal = ($("beta-in-name") as HTMLInputElement).value.trim();
     const codeVal = ($("beta-in-code") as HTMLInputElement).value.trim();

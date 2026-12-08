@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -514,4 +515,50 @@ export async function submitBetaFeedback(params: {
   await writeFile(localFile, JSON.stringify({ ...payload, remoteSent }, null, 2), "utf-8");
 
   return { ok: true, remoteSent, savedLocally: localFile };
+}
+
+export interface LibraryPrefs {
+  customSfxDir?: string;
+  customOverlayDir?: string;
+  customLutDir?: string;
+  offlineSfxReady?: boolean;
+  offlineOverlaysReady?: boolean;
+  onboardingSeen?: boolean;
+}
+
+function getLibraryPrefsPath(): string {
+  return path.join(getAppSupportDir(), "library_prefs.json");
+}
+
+export function getLibraryPrefsSync(): LibraryPrefs {
+  try {
+    const p = getLibraryPrefsPath();
+    if (!existsSync(p)) return {};
+    return JSON.parse(readFileSync(p, "utf-8")) as LibraryPrefs;
+  } catch {
+    return {};
+  }
+}
+
+export async function getLibraryPrefs(): Promise<LibraryPrefs> {
+  try {
+    const raw = await readFile(getLibraryPrefsPath(), "utf-8");
+    return JSON.parse(raw) as LibraryPrefs;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveLibraryPrefs(patch: Partial<LibraryPrefs>): Promise<LibraryPrefs> {
+  const cur = await getLibraryPrefs();
+  const next: LibraryPrefs = {
+    ...cur,
+    ...patch,
+    customSfxDir: patch.customSfxDir !== undefined ? patch.customSfxDir.trim() || undefined : cur.customSfxDir,
+    customOverlayDir: patch.customOverlayDir !== undefined ? patch.customOverlayDir.trim() || undefined : cur.customOverlayDir,
+    customLutDir: patch.customLutDir !== undefined ? patch.customLutDir.trim() || undefined : cur.customLutDir,
+  };
+  await mkdir(getAppSupportDir(), { recursive: true });
+  await writeFile(getLibraryPrefsPath(), JSON.stringify(next, null, 2), "utf-8");
+  return next;
 }

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getFfmpegBinary } from "../audio/ffmpeg.js";
+import { getLibraryPrefsSync } from "../beta/betaClient.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -229,15 +230,28 @@ export async function listOverlayItems(customDir?: string): Promise<OverlayListR
     recommendedBlend: o.recommendedBlend,
   }));
 
+  const effectiveDir = (customDir && customDir.trim()) || getLibraryPrefsSync().customOverlayDir;
   const folderSet = new Set<string>();
-  if (customDir && fs.existsSync(customDir)) {
-    await scanCustomOverlaysRecursive(customDir, customDir, 0, items, folderSet);
+  if (effectiveDir && fs.existsSync(effectiveDir)) {
+    await scanCustomOverlaysRecursive(effectiveDir, effectiveDir, 0, items, folderSet);
   }
 
   return {
     items,
     customFolders: Array.from(folderSet).sort((a, b) => a.localeCompare(b, "pt-BR")),
   };
+}
+
+export async function ensureAllBuiltinOverlays(): Promise<{ count: number; dir: string }> {
+  const dir = getBuiltinOverlaysDir();
+  await mkdir(dir, { recursive: true });
+  for (const spec of BUILTIN_OVERLAYS) {
+    const target = path.join(dir, spec.fileName);
+    if (!fs.existsSync(target)) {
+      await renderOverlayVideo(spec, target);
+    }
+  }
+  return { count: BUILTIN_OVERLAYS.length, dir };
 }
 
 export async function prepareBuiltinOverlay(overlayId: string, customPath?: string): Promise<string> {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getLibraryPrefsSync } from "../beta/betaClient.js";
 import { writeWavFile } from "./wav.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -922,9 +923,10 @@ export async function listSfxItems(customDir?: string): Promise<SfxListResponse>
     durationHint: s.durationHint,
   }));
 
+  const effectiveDir = (customDir && customDir.trim()) || getLibraryPrefsSync().customSfxDir;
   const folderSet = new Set<string>();
-  if (customDir && fs.existsSync(customDir)) {
-    await scanCustomSfxRecursive(customDir, customDir, 0, items, folderSet);
+  if (effectiveDir && fs.existsSync(effectiveDir)) {
+    await scanCustomSfxRecursive(effectiveDir, effectiveDir, 0, items, folderSet);
   }
 
   return {

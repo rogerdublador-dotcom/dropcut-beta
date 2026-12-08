@@ -40,6 +40,7 @@ import {
   type OnlineAudioKind,
 } from "./media/onlineLibrary.js";
 import {
+  ensureAllBuiltinOverlays,
   getOverlayPreviewFrames,
   getOverlayThumbnailJpeg,
   listOverlayItems,
@@ -90,7 +91,14 @@ import {
   type SpeedStudioRenderOptions,
 } from "./video/speedStudio.js";
 import { renderLocalActivatePage } from "./beta/activatePage.js";
-import { activateBetaCode, ensureBetaAuthorizedFast, getBetaStatus, submitBetaFeedback } from "./beta/betaClient.js";
+import {
+  activateBetaCode,
+  ensureBetaAuthorizedFast,
+  getBetaStatus,
+  getLibraryPrefs,
+  saveLibraryPrefs,
+  submitBetaFeedback,
+} from "./beta/betaClient.js";
 
 const PORT = Number(process.env.DROPCUT_PORT || 48720);
 const HOST = "127.0.0.1";
@@ -314,6 +322,47 @@ const server = http.createServer(async (req, res) => {
         premiereVersion: body.premiereVersion,
       });
       sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "GET" && urlPath === "/api/v1/beta/library-prefs") {
+      const prefs = await getLibraryPrefs();
+      sendJson(res, 200, { ok: true, prefs });
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/library-prefs") {
+      const body = await readJsonBody<{
+        customSfxDir?: string;
+        customOverlayDir?: string;
+        customLutDir?: string;
+        offlineSfxReady?: boolean;
+        offlineOverlaysReady?: boolean;
+        onboardingSeen?: boolean;
+      }>(req);
+      const prefs = await saveLibraryPrefs(body || {});
+      sendJson(res, 200, { ok: true, prefs });
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/prepare-packs") {
+      const body = await readJsonBody<{ prepareSfx?: boolean; prepareOverlays?: boolean }>(req);
+      let sfxDir = "";
+      let overlaysCount = 0;
+      let overlaysDir = "";
+      if (body.prepareSfx !== false) {
+        sfxDir = await ensureBuiltinSfxPack();
+      }
+      if (body.prepareOverlays) {
+        const ovRes = await ensureAllBuiltinOverlays();
+        overlaysCount = ovRes.count;
+        overlaysDir = ovRes.dir;
+      }
+      const prefs = await saveLibraryPrefs({
+        offlineSfxReady: body.prepareSfx !== false ? true : undefined,
+        offlineOverlaysReady: body.prepareOverlays ? true : undefined,
+      });
+      sendJson(res, 200, { ok: true, sfxDir, overlaysCount, overlaysDir, prefs });
       return;
     }
 

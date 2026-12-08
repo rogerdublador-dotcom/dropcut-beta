@@ -953,3 +953,35 @@ export async function submitBetaFeedbackOnEngine(payload: {
 }): Promise<{ ok: boolean; remoteSent: boolean; savedLocally: string }> {
   return postJson<{ ok: boolean; remoteSent: boolean; savedLocally: string }>("/api/v1/beta/feedback", payload);
 }
+
+export interface LibraryPrefs {
+  customSfxDir?: string;
+  customOverlayDir?: string;
+  customLutDir?: string;
+  offlineSfxReady?: boolean;
+  offlineOverlaysReady?: boolean;
+  onboardingSeen?: boolean;
+}
+
+export async function getLibraryPrefsOnEngine(): Promise<LibraryPrefs> {
+  try {
+    const res = await fetch(`${ENGINE_BASE_URL}/api/v1/beta/library-prefs`);
+    if (!res.ok) return {};
+    const json = (await res.json()) as { prefs?: LibraryPrefs };
+    return json.prefs || {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveLibraryPrefsOnEngine(patch: Partial<LibraryPrefs>): Promise<void> {
+  try {
+    await fetch(`${ENGINE_BASE_URL}/api/v1/beta/library-prefs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    // ignore when offline
+  }
+}
