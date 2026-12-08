@@ -83,23 +83,68 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleExecutable</key>
   <string>install</string>
   <key>CFBundleIdentifier</key>
-  <string>com.rhfilmes.dropcut.installer</string>
+  <string>com.rogerhenriqueofficial.dropcut.installer</string>
   <key>CFBundleName</key>
   <string>Install DropCut Beta v1.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
   <string>1.0.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
 </dict>
 </plist>
 EOF
 
-cat > "$APP_DIR/Contents/MacOS/install" << 'EOF'
+# Build genuine Universal Mach-O binaries (arm64 + x86_64) so macOS Sonoma/Sequoia never shows "app can't be opened"
+cat > "$STAGING/launcher_template.c" << 'EOF'
+#include <libgen.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+int main(int argc, char *argv[]) {
+  char exe_path[PATH_MAX];
+  uint32_t size = sizeof(exe_path);
+  if (_NSGetExecutablePath(exe_path, &size) != 0) return 1;
+  char real_exe[PATH_MAX];
+  char *resolved = realpath(exe_path, real_exe);
+  char *base = resolved ? resolved : exe_path;
+  char *dir = dirname(base);
+
+  char script_path[PATH_MAX];
+  snprintf(script_path, sizeof(script_path), "%s/../Resources/%s", dir, SCRIPT_NAME);
+
+  char **new_argv = (char **)calloc((size_t)(argc + 2), sizeof(char *));
+  if (!new_argv) return 1;
+  new_argv[0] = "/bin/bash";
+  new_argv[1] = script_path;
+  for (int i = 1; i < argc; i++) {
+    new_argv[i + 1] = argv[i];
+  }
+  new_argv[argc + 1] = NULL;
+  execv("/bin/bash", new_argv);
+  return 1;
+}
+EOF
+
+clang -O2 -arch arm64 -arch x86_64 -DSCRIPT_NAME='"install.sh"' "$STAGING/launcher_template.c" -o "$APP_DIR/Contents/MacOS/install"
+clang -O2 -arch arm64 -arch x86_64 -DSCRIPT_NAME='"open-dropcut.sh"' "$STAGING/launcher_template.c" -o "$APP_DIR/Contents/Resources/payload/open-dropcut-bin"
+chmod +x "$APP_DIR/Contents/MacOS/install" "$APP_DIR/Contents/Resources/payload/open-dropcut-bin"
+
+cat > "$APP_DIR/Contents/Resources/install.sh" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-RES_APP_DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
+RES_APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
@@ -183,11 +228,14 @@ cat > "$LAUNCH_PLIST" << PLIST
 </plist>
 PLIST
 
-# Create /Applications/DropCut Beta.app with brand icon so user can open Login/Packs/Status anytime
+# Create /Applications/DropCut Beta.app with compiled Mach-O launcher + icon + ad-hoc signature
 LAUNCHER_APP="/Applications/DropCut Beta.app"
 mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources" 2>/dev/null || LAUNCHER_APP="$HOME/Applications/DropCut Beta.app"
 mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources"
 [ -f "$RES_APP_DIR/AppIcon.icns" ] && cp "$RES_APP_DIR/AppIcon.icns" "$LAUNCHER_APP/Contents/Resources/AppIcon.icns" || true
+cp "$RES_DIR/open-dropcut-bin" "$LAUNCHER_APP/Contents/MacOS/open-dropcut"
+chmod +x "$LAUNCHER_APP/Contents/MacOS/open-dropcut"
+
 cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -196,17 +244,23 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleExecutable</key>
   <string>open-dropcut</string>
   <key>CFBundleIdentifier</key>
-  <string>com.rhfilmes.dropcut.launcher</string>
+  <string>com.rogerhenriqueofficial.dropcut.launcher</string>
   <key>CFBundleName</key>
   <string>DropCut Beta v1.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
   <string>1.0.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
 </dict>
 </plist>
 LPLIST
-cat > "$LAUNCHER_APP/Contents/MacOS/open-dropcut" << LSH
+cat > "$LAUNCHER_APP/Contents/Resources/open-dropcut.sh" << LSH
 #!/usr/bin/env bash
 if ! curl -fsS http://127.0.0.1:48720/health >/dev/null 2>&1; then
   launchctl bootstrap "gui/\$(id -u)" "$LAUNCH_PLIST" 2>/dev/null || launchctl load "$LAUNCH_PLIST" 2>/dev/null || ("$DEST/bin/node" "$DEST/engine/dist/server.js" &)
@@ -217,7 +271,10 @@ if ! curl -fsS http://127.0.0.1:48720/health >/dev/null 2>&1; then
 fi
 open "http://127.0.0.1:48720/activate"
 LSH
-chmod +x "$LAUNCHER_APP/Contents/MacOS/open-dropcut"
+chmod +x "$LAUNCHER_APP/Contents/Resources/open-dropcut.sh"
+xattr -cr "$LAUNCHER_APP" 2>/dev/null || true
+codesign --force --sign - "$LAUNCHER_APP/Contents/MacOS/open-dropcut" 2>/dev/null || true
+codesign --force --deep --sign - "$LAUNCHER_APP" 2>/dev/null || true
 
 launchctl bootstrap "gui/$(id -u)" "$LAUNCH_PLIST" 2>/dev/null || launchctl load "$LAUNCH_PLIST" 2>/dev/null || ("$DEST/bin/node" "$DEST/engine/dist/server.js" &)
 for _ in $(seq 1 20); do
@@ -229,10 +286,13 @@ trap - ERR
 osascript -e 'display dialog "DropCut Beta v1.0 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Login e selecao de Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Beta)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Beta v1.0 by @rogerhenriqueofficial"' || true
 open "http://127.0.0.1:48720/activate"
 EOF
-chmod +x "$APP_DIR/Contents/MacOS/install"
+chmod +x "$APP_DIR/Contents/Resources/install.sh"
+xattr -cr "$APP_DIR" 2>/dev/null || true
+codesign --force --sign - "$APP_DIR/Contents/MacOS/install" 2>/dev/null || true
+codesign --force --deep --sign - "$APP_DIR" 2>/dev/null || true
 
 echo "[5/5] Gerando imagem $OUT_DMG..."
 rm -f "$OUT_DMG"
-hdiutil create -volname "DropCut Beta (RH Filmes)" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
+hdiutil create -volname "DropCut Beta v1.0" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
 rm -rf "$STAGING"
 echo "SUCESSO! DMG gerado em: $OUT_DMG"
