@@ -985,3 +985,32 @@ export async function saveLibraryPrefsOnEngine(patch: Partial<LibraryPrefs>): Pr
     // ignore when offline
   }
 }
+
+export interface UpdateCheckResponse {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  notes: string;
+  downloadUrl: string;
+  winUrl: string;
+  macUrl: string;
+}
+
+export async function checkUpdateOnEngine(): Promise<UpdateCheckResponse> {
+  const res = await fetch(`${ENGINE_BASE_URL}/api/v1/beta/check-update`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} ao verificar atualizacoes.`);
+  return (await res.json()) as UpdateCheckResponse;
+}
+
+export async function downloadUpdateOnEngine(url?: string): Promise<{
+  ok: boolean;
+  savedPath: string;
+  bytes: number;
+  version: string;
+}> {
+  return postJson<{ ok: boolean; savedPath: string; bytes: number; version: string }>(
+    "/api/v1/beta/download-update",
+    { url }
+  );
+}

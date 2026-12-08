@@ -291,8 +291,81 @@ xattr -cr "$APP_DIR" 2>/dev/null || true
 codesign --force --sign - "$APP_DIR/Contents/MacOS/install" 2>/dev/null || true
 codesign --force --deep --sign - "$APP_DIR" 2>/dev/null || true
 
+# Build Uninstall DropCut Beta.app inside DMG
+UNINST_DIR="$DMG_SRC/Uninstall DropCut Beta.app"
+mkdir -p "$UNINST_DIR/Contents/MacOS" "$UNINST_DIR/Contents/Resources"
+[ -f "$APP_DIR/Contents/Resources/AppIcon.icns" ] && cp "$APP_DIR/Contents/Resources/AppIcon.icns" "$UNINST_DIR/Contents/Resources/AppIcon.icns" || true
+cat > "$UNINST_DIR/Contents/Info.plist" << 'UEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>uninstall</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.rogerhenriqueofficial.dropcut.uninstaller</string>
+  <key>CFBundleName</key>
+  <string>Uninstall DropCut Beta</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleVersion</key>
+  <string>1.0.1</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+UEOF
+clang -O2 -arch arm64 -arch x86_64 -DSCRIPT_NAME='"uninstall.sh"' "$STAGING/launcher_template.c" -o "$UNINST_DIR/Contents/MacOS/uninstall"
+chmod +x "$UNINST_DIR/Contents/MacOS/uninstall"
+cat > "$UNINST_DIR/Contents/Resources/uninstall.sh" << 'USH'
+#!/usr/bin/env bash
+set -euo pipefail
+osascript -e 'display dialog "Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Adobe Premiere Pro)?" buttons {"Cancelar", "Desinstalar"} default button "Desinstalar" with title "Uninstall DropCut Beta"' >/dev/null || exit 0
+DEST="$HOME/Library/Application Support/DropCut"
+LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
+launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
+rm -f "$LAUNCH_PLIST"
+pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
+pkill -f "DropCut/engine" 2>/dev/null || true
+rm -rf "$DEST" "$HOME/Library/Logs/DropCut" "/Applications/DropCut Beta.app" "$HOME/Applications/DropCut Beta.app"
+UXP_EXT="$HOME/Library/Application Support/Adobe/UXP/Plugins/External/com.dropcut.premiere_0.1.0"
+rm -rf "$UXP_EXT"
+UXP_INFO_FILE="$HOME/Library/Application Support/Adobe/UXP/PluginsInfo/v1/premierepro.json"
+if [ -f "$UXP_INFO_FILE" ]; then
+  /usr/bin/python3 -c '
+import json, sys
+p = sys.argv[1]
+try:
+  d = json.load(open(p, "r", encoding="utf-8"))
+  d["plugins"] = [x for x in d.get("plugins", []) if not (isinstance(x, dict) and x.get("pluginId") == "com.dropcut.premiere")]
+  json.dump(d, open(p, "w", encoding="utf-8"))
+except Exception:
+  pass
+' "$UXP_INFO_FILE" || true
+fi
+osascript -e 'display dialog "DropCut Beta desinstalado completamente do seu Mac!" buttons {"OK"} default button "OK" with title "DropCut Beta by @rogerhenriqueofficial"' || true
+USH
+chmod +x "$UNINST_DIR/Contents/Resources/uninstall.sh"
+xattr -cr "$UNINST_DIR" 2>/dev/null || true
+codesign --force --sign - "$UNINST_DIR/Contents/MacOS/uninstall" 2>/dev/null || true
+codesign --force --deep --sign - "$UNINST_DIR" 2>/dev/null || true
+
+cat > "$DMG_SRC/LEIA-ME_MAC.txt" << 'TXT'
+DropCut Beta v1.0.1 by @rogerhenriqueofficial
+================================================
+1. Clique em "Install DropCut Beta.app" para instalar.
+2. Caso o macOS Tahoe/Sequoia bloqueie por ser beta sem assinatura paga da Apple:
+   Abra o Terminal e rode:
+   xattr -cr ~/Downloads/DropCut-Beta-Mac.dmg && open ~/Downloads/DropCut-Beta-Mac.dmg
+3. Para desinstalar quando quiser, execute "Uninstall DropCut Beta.app".
+TXT
+
 echo "[5/5] Gerando imagem $OUT_DMG..."
 rm -f "$OUT_DMG"
-hdiutil create -volname "DropCut Beta v1.0" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
+hdiutil create -volname "DropCut Beta v1.0.1" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
 rm -rf "$STAGING"
 echo "SUCESSO! DMG gerado em: $OUT_DMG"

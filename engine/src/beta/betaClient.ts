@@ -1,10 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+
+export const CURRENT_PLUGIN_VERSION = "1.0.1";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
@@ -561,4 +565,104 @@ export async function saveLibraryPrefs(patch: Partial<LibraryPrefs>): Promise<Li
   await mkdir(getAppSupportDir(), { recursive: true });
   await writeFile(getLibraryPrefsPath(), JSON.stringify(next, null, 2), "utf-8");
   return next;
+}
+
+export interface UpdateCheckResult {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  notes: string;
+  downloadUrl: string;
+  winUrl: string;
+  macUrl: string;
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export async function checkForPluginUpdate(): Promise<UpdateCheckResult> {
+  const cfg = await readBetaConfig();
+  if (!cfg.betaApiUrl) {
+    return {
+      ok: true,
+      currentVersion: CURRENT_PLUGIN_VERSION,
+      latestVersion: CURRENT_PLUGIN_VERSION,
+      hasUpdate: false,
+      notes: "",
+      downloadUrl: "",
+      winUrl: "",
+      macUrl: "",
+    };
+  }
+  const resp = await fetch(`${cfg.betaApiUrl}/api/beta/version`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} ao verificar atualizacao.`);
+  const data = (await resp.json()) as {
+    version?: string;
+    notes?: string;
+    winUrl?: string;
+    macUrl?: string;
+  };
+  const latestVersion = String(data.version || CURRENT_PLUGIN_VERSION).trim();
+  const winUrl = String(data.winUrl || "").trim();
+  const macUrl = String(data.macUrl || "").trim();
+  const downloadUrl = process.platform === "darwin" ? macUrl || winUrl : winUrl || macUrl;
+  return {
+    ok: true,
+    currentVersion: CURRENT_PLUGIN_VERSION,
+    latestVersion,
+    hasUpdate: compareSemver(latestVersion, CURRENT_PLUGIN_VERSION) > 0,
+    notes: String(data.notes || ""),
+    downloadUrl,
+    winUrl,
+    macUrl,
+  };
+}
+
+export async function downloadPluginUpdate(customUrl?: string): Promise<{
+  ok: boolean;
+  savedPath: string;
+  bytes: number;
+  version: string;
+}> {
+  const info = await checkForPluginUpdate();
+  const url = (customUrl || info.downloadUrl || "").trim();
+  if (!url || !/^https?:\/\//i.test(url)) {
+    throw new Error("Nenhum link direto de instalador publicado para esta atualizacao ainda.");
+  }
+
+  const downloadsDir = path.join(os.homedir(), "Downloads");
+  await mkdir(downloadsDir, { recursive: true });
+  const ext = process.platform === "darwin" ? "dmg" : "exe";
+  const safeVer = info.latestVersion.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const outPath = path.join(downloadsDir, `DropCut-Beta-v${safeVer}.${ext}`);
+
+  const resp = await fetch(url, { redirect: "follow" });
+  if (!resp.ok || !resp.body) {
+    throw new Error(`Falha no download (HTTP ${resp.status}).`);
+  }
+  await pipeline(Readable.fromWeb(resp.body as unknown as import("node:stream/web").ReadableStream), createWriteStream(outPath));
+  const bytes = (await stat(outPath)).size;
+
+  try {
+    if (process.platform === "win32") {
+      spawn("explorer.exe", [`/select,${outPath}`], { detached: true, stdio: "ignore" }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("open", ["-R", outPath], { detached: true, stdio: "ignore" }).unref();
+    }
+  } catch {
+    // ignore shell reveal errors
+  }
+
+  return { ok: true, savedPath: outPath, bytes, version: info.latestVersion };
 }

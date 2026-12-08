@@ -48,6 +48,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -159,6 +160,87 @@ public static class DropCutApi {
         Process.Start(new ProcessStartInfo("wscript.exe", "\\"" + vbs + "\\"") { UseShellExecute = true });
       } catch {}
       WaitForEngine(6000);
+    }
+  }
+
+  public static void StopDropCutProcesses() {
+    try {
+      var killPsi = new ProcessStartInfo("powershell.exe",
+        "-NoProfile -Command \\"Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'node.exe' -or $_.Name -eq 'ffmpeg.exe') -and ($_.CommandLine -like '*DropCut*' -or $_.ExecutablePath -like '*DropCut*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\\"") {
+        CreateNoWindow = true,
+        UseShellExecute = false
+      };
+      var kp = Process.Start(killPsi);
+      if (kp != null) kp.WaitForExit(6000);
+    } catch {}
+  }
+
+  public static void RunFullUninstall() {
+    StopDropCutProcesses();
+
+    string upia = @"C:\\Program Files\\Common Files\\Adobe\\Adobe Desktop Common\\RemoteComponents\\UPI\\UnifiedPluginInstallerAgent\\UnifiedPluginInstallerAgent.exe";
+    if (File.Exists(upia)) {
+      try {
+        var psi = new ProcessStartInfo(upia, "/remove \\"DropCut — Event & Aftermovie Studio\\"") {
+          CreateNoWindow = true,
+          UseShellExecute = false
+        };
+        var p = Process.Start(psi);
+        if (p != null) p.WaitForExit(8000);
+      } catch {}
+    }
+
+    string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+    string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+    string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+
+    try {
+      string uxpExt = System.IO.Path.Combine(appData, @"Adobe\\UXP\\Plugins\\External\\com.dropcut.premiere_0.1.0");
+      if (Directory.Exists(uxpExt)) Directory.Delete(uxpExt, true);
+    } catch {}
+
+    try {
+      string infoFile = System.IO.Path.Combine(appData, @"Adobe\\UXP\\PluginsInfo\\v1\\premierepro.json");
+      if (File.Exists(infoFile)) {
+        string raw = File.ReadAllText(infoFile, Encoding.UTF8);
+        string cleaned = Regex.Replace(raw, ",?\\\\s*\\\\{[^\\\\}]*\\"pluginId\\"\\\\s*:\\\\s*\\"com\\\\.dropcut\\\\.premiere\\"[^\\\\}]*\\\\}\\\\s*,?", "");
+        cleaned = cleaned.Replace("[,", "[").Replace(",]", "]");
+        File.WriteAllText(infoFile, cleaned, new UTF8Encoding(false));
+      }
+    } catch {}
+
+    string[] singleFiles = new[] {
+      System.IO.Path.Combine(startup, "DropCutEngine.vbs"),
+      System.IO.Path.Combine(desktop, "DropCut Beta.lnk"),
+      System.IO.Path.Combine(programs, "DropCut Beta.lnk")
+    };
+    foreach (string f in singleFiles) {
+      try { if (File.Exists(f)) File.Delete(f); } catch {}
+    }
+
+    try {
+      Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta", false);
+    } catch {}
+
+    try {
+      string roamingDrop = System.IO.Path.Combine(appData, "DropCut");
+      if (Directory.Exists(roamingDrop)) Directory.Delete(roamingDrop, true);
+    } catch {}
+
+    string localDrop = System.IO.Path.Combine(localData, "DropCut");
+    if (Directory.Exists(localDrop)) {
+      try { Directory.Delete(localDrop, true); }
+      catch {
+        // If called from DropCut-Login.exe inside localDrop, defer deletion 2s after exit
+        try {
+          Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \\"" + localDrop + "\\"") {
+            CreateNoWindow = true,
+            UseShellExecute = false
+          });
+        } catch {}
+      }
     }
   }
 
@@ -345,7 +427,7 @@ public class DropCutStudioWindow : Window {
       leftHdr.Children.Add(new Image { Source = icoBmp, Width = 26, Height = 26, Margin = new Thickness(0, 0, 10, 0) });
     }
     leftHdr.Children.Add(new TextBlock {
-      Text = "DropCut Beta v1.0",
+      Text = "DropCut Beta v1.0.1",
       FontSize = 14.5,
       FontWeight = FontWeights.Bold,
       Foreground = Brushes.White,
@@ -367,7 +449,7 @@ public class DropCutStudioWindow : Window {
       Padding = new Thickness(7, 2, 7, 2),
       VerticalAlignment = VerticalAlignment.Center
     };
-    verBadge.Child = new TextBlock { Text = "VERSAO 1.0 • WIN 64-BIT", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#A5F3FC") };
+    verBadge.Child = new TextBlock { Text = "VERSAO 1.0.1 • WIN 64-BIT", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#A5F3FC") };
     leftHdr.Children.Add(verBadge);
 
     var winBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -607,9 +689,22 @@ public class DropCutStudioWindow : Window {
     progressTrack.Child = progressFill;
     bottom.Children.Add(progressTrack);
 
-    btnInstall = DropCutApi.MakeGradientButton("Instalar DropCut Beta v1.0 Agora  →", 44);
+    btnInstall = DropCutApi.MakeGradientButton("Instalar DropCut Beta v1.0.1 Agora  →", 42);
     btnInstall.Click += OnInstallClick;
     bottom.Children.Add(btnInstall);
+
+    var btnUninstallIntro = DropCutApi.MakeDarkButton("Desinstalar DropCut deste computador", 28, "#4C1D2F");
+    btnUninstallIntro.Margin = new Thickness(0, 7, 0, 0);
+    btnUninstallIntro.Foreground = DropCutApi.Brush("#FDA4AF");
+    btnUninstallIntro.Click += delegate {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Premiere)?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+        DropCutApi.RunFullUninstall();
+        txtProgressLabel.Foreground = DropCutApi.Brush("#34D399");
+        txtProgressLabel.Text = "✔ DropCut desinstalado completamente deste computador.";
+        System.Windows.MessageBox.Show("DropCut desinstalado com sucesso do Windows e do Adobe Premiere Pro!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
+      }
+    };
+    bottom.Children.Add(btnUninstallIntro);
 
     root.Children.Add(bottom);
     panel.Child = root;
@@ -789,21 +884,35 @@ public class DropCutStudioWindow : Window {
 
     var rowBtns = new Grid { Margin = new Thickness(0, 8, 0, 0) };
     rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(105) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
 
-    btnSkipPacks = DropCutApi.MakeDarkButton("Configurar depois dentro do plugin", 32, "#2A3655");
+    btnSkipPacks = DropCutApi.MakeDarkButton("Configurar depois no plugin", 32, "#2A3655");
     btnSkipPacks.Click += delegate {
       txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
       txtPostStatus.Text = "Tudo certo! Voce pode abrir o Premiere Pro > Janela > Extensoes > DropCut e configurar suas pastas la dentro.";
     };
     Grid.SetColumn(btnSkipPacks, 0);
 
+    var btnUninstPost = DropCutApi.MakeDarkButton("Desinstalar", 32, "#4C1D2F");
+    btnUninstPost.Foreground = DropCutApi.Brush("#FDA4AF");
+    btnUninstPost.Click += delegate {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+        DropCutApi.RunFullUninstall();
+        System.Windows.MessageBox.Show("DropCut desinstalado com sucesso!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
+        this.Close();
+      }
+    };
+    Grid.SetColumn(btnUninstPost, 2);
+
     btnCloseFinal = DropCutApi.MakeDarkButton("Concluir", 32, "#0284C7");
     btnCloseFinal.Click += delegate { this.Close(); };
-    Grid.SetColumn(btnCloseFinal, 2);
+    Grid.SetColumn(btnCloseFinal, 4);
 
     rowBtns.Children.Add(btnSkipPacks);
+    rowBtns.Children.Add(btnUninstPost);
     rowBtns.Children.Add(btnCloseFinal);
     sp.Children.Add(rowBtns);
 
@@ -887,15 +996,7 @@ public class DropCutStudioWindow : Window {
 
     try {
       SetProgress(12, "Preparando instalacao em %LOCALAPPDATA%\\\\DropCut...");
-      try {
-        var killPsi = new ProcessStartInfo("powershell.exe",
-          "-NoProfile -Command \\"Get-CimInstance Win32_Process -Filter 'Name=\\\\'node.exe\\\\'' | Where-Object { $_.CommandLine -like '*DropCut*' -and $_.CommandLine -like '*server.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\\"") {
-          CreateNoWindow = true,
-          UseShellExecute = false
-        };
-        var kp = Process.Start(killPsi);
-        if (kp != null) kp.WaitForExit(5000);
-      } catch {}
+      DropCutApi.StopDropCutProcesses();
 
       using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("DropCutPayload.zip")) {
         if (res == null) throw new Exception("Payload interno nao encontrado no executavel.");
@@ -921,6 +1022,12 @@ public class DropCutStudioWindow : Window {
         }
       }
 
+      // Verify FFmpeg was extracted intact (guards against Windows Defender / AV partial block)
+      string ffmpegCheck = System.IO.Path.Combine(dest, "engine", "node_modules", "ffmpeg-static", "ffmpeg.exe");
+      if (!File.Exists(ffmpegCheck) || new FileInfo(ffmpegCheck).Length < 1000000) {
+        throw new Exception("O arquivo ffmpeg.exe nao foi extraido ou foi removido pelo antivirus/Windows Defender. Libere a pasta %LOCALAPPDATA%\\\\DropCut e instale novamente.");
+      }
+
       SetProgress(66, "Instalando plugin silenciosamente no Adobe Premiere Pro...");
       string ccxPath = System.IO.Path.Combine(dest, "DropCut-Premiere.ccx");
       string pluginErr = InstallPremierePluginSilently(ccxPath);
@@ -928,13 +1035,27 @@ public class DropCutStudioWindow : Window {
         throw new Exception("Falha ao registrar plugin no Premiere: " + pluginErr);
       }
 
-      SetProgress(82, "Criando atalho DropCut Beta e autostart...");
+      SetProgress(82, "Criando atalho DropCut Beta e desinstalador no Windows...");
       string vbsSrc = System.IO.Path.Combine(dest, "DropCut-Engine-Silent.vbs");
       string vbsStartup = System.IO.Path.Combine(startup, "DropCutEngine.vbs");
       if (File.Exists(vbsSrc)) {
         File.Copy(vbsSrc, vbsStartup, true);
       }
-      CreateShortcuts(System.IO.Path.Combine(dest, "DropCut-Login.exe"));
+      string loginExe = System.IO.Path.Combine(dest, "DropCut-Login.exe");
+      CreateShortcuts(loginExe);
+      try {
+        using (var uk = Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta")) {
+          if (uk != null) {
+            uk.SetValue("DisplayName", "DropCut Beta v1.0.1 by @rogerhenriqueofficial");
+            uk.SetValue("DisplayVersion", "1.0.1");
+            uk.SetValue("Publisher", "@rogerhenriqueofficial");
+            uk.SetValue("DisplayIcon", loginExe + ",0");
+            uk.SetValue("UninstallString", "\\"" + loginExe + "\\" --uninstall");
+            uk.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            uk.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+          }
+        }
+      } catch {}
 
       SetProgress(94, "Conectando ao DropCut Engine (127.0.0.1:48720)...");
       DropCutApi.EnsureEngineRunning();
@@ -1303,7 +1424,14 @@ fs.writeFileSync(
   SHARED_WPF_CS + `
 class DropCutLoginProgram {
   [STAThread]
-  static void Main() {
+  static void Main(string[] args) {
+    if (args != null && args.Length > 0 && args[0].Equals("--uninstall", StringComparison.OrdinalIgnoreCase)) {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Adobe Premiere Pro)?", "Desinstalar DropCut Beta", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+        DropCutApi.RunFullUninstall();
+        System.Windows.MessageBox.Show("DropCut Beta desinstalado com sucesso!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
+      }
+      return;
+    }
     var app = new Application();
     var win = new DropCutStudioWindow(false);
     win.Loaded += delegate { win.RefreshPostInstallState(); };

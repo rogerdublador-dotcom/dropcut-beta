@@ -8,6 +8,14 @@
 
 const DEFAULT_TRIAL_HOURS = 48;
 const KV_CATALOG_KEY = "cfg:keys";
+const KV_RELEASE_KEY = "cfg:release";
+
+const DEFAULT_RELEASE = {
+  version: "1.0.1",
+  notes: "Correcao FFmpeg no Multicam, Desinstalador 1-Clique e sistema de Atualizacao no plugin.",
+  winUrl: "",
+  macUrl: "",
+};
 
 const DEFAULT_KEYS = {
   "DCW1-8F3K9A": { label: "Vaga Beta 1", expectedOs: "any", hours: 48 },
@@ -313,6 +321,12 @@ export default {
       return json({ ok: true, id: fbId, savedAt: entry.createdIso });
     }
 
+    if (request.method === "GET" && pathname === "/api/beta/version") {
+      const storedRel = await kv.get(KV_RELEASE_KEY, "json");
+      const rel = storedRel && typeof storedRel === "object" ? { ...DEFAULT_RELEASE, ...storedRel } : DEFAULT_RELEASE;
+      return json({ ok: true, ...rel });
+    }
+
     if (request.method === "POST" && pathname === "/api/beta/admin/action") {
       const token = url.searchParams.get("token") || request.headers.get("x-admin-token") || "";
       if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
@@ -354,6 +368,16 @@ export default {
         }
         await kv.delete(fbId);
         return json({ ok: true });
+      }
+
+      if (action === "set_release") {
+        const version = String(body.version || "1.0.1").trim().slice(0, 32) || "1.0.1";
+        const notes = String(body.notes || "").trim().slice(0, 600);
+        const winUrl = String(body.winUrl || "").trim().slice(0, 600);
+        const macUrl = String(body.macUrl || "").trim().slice(0, 600);
+        const nextRel = { version, notes, winUrl, macUrl, updatedAt: now };
+        await kv.put(KV_RELEASE_KEY, JSON.stringify(nextRel));
+        return json({ ok: true, release: nextRel });
       }
 
       const code = String(body.code || "").trim().toUpperCase();
@@ -469,6 +493,9 @@ export default {
         });
       }
 
+      const storedRel = await kv.get(KV_RELEASE_KEY, "json");
+      const curRelease = storedRel && typeof storedRel === "object" ? { ...DEFAULT_RELEASE, ...storedRel } : DEFAULT_RELEASE;
+
       const fbList = await kv.list({ prefix: "fb:", limit: 200 });
       const feedbacks = [];
       for (const k of fbList.keys) {
@@ -478,7 +505,7 @@ export default {
       feedbacks.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
       if (url.searchParams.get("format") === "json") {
-        return json({ ok: true, licenses, feedbacks, stats: { total: licenses.length, activeCount, unusedCount, expiredOrRevokedCount } });
+        return json({ ok: true, licenses, feedbacks, release: curRelease, stats: { total: licenses.length, activeCount, unusedCount, expiredOrRevokedCount } });
       }
 
       const rowsHtml = licenses
@@ -643,6 +670,32 @@ export default {
     </table>
   </div>
 
+  <div class="panel" style="margin-top:20px">
+    <div style="font-weight:700;margin-bottom:6px">Publicar Atualização (Aparece direto dentro do Plugin!)</div>
+    <p class="sub" style="margin:0 0 10px">Quando você lançar uma nova versão (ex: <code>1.0.2</code>), suba o instalador no Drive/Dropbox/GitHub e cole o link abaixo. Todos os plugins avisam e baixam na hora!</p>
+    <div class="form-row">
+      <div class="field" style="max-width:160px">
+        <label>Versão (ex: 1.0.2)</label>
+        <input id="rel-ver" type="text" value="${escHtml(curRelease.version)}">
+      </div>
+      <div class="field">
+        <label>Novidades desta atualização</label>
+        <input id="rel-notes" type="text" value="${escHtml(curRelease.notes)}" placeholder="Ex: Correções e novos presets">
+      </div>
+    </div>
+    <div class="form-row" style="margin-top:8px">
+      <div class="field">
+        <label>Link direto do Instalador Windows (.exe)</label>
+        <input id="rel-win" type="text" value="${escHtml(curRelease.winUrl)}" placeholder="https://...">
+      </div>
+      <div class="field">
+        <label>Link direto do Instalador Mac (.dmg)</label>
+        <input id="rel-mac" type="text" value="${escHtml(curRelease.macUrl)}" placeholder="https://...">
+      </div>
+      <button id="btn-save-rel" class="btn">Publicar Atualização</button>
+    </div>
+  </div>
+
   <h2>Feedbacks Recebidos (${feedbacks.length})</h2>
   ${feedbacksHtml}
 
@@ -678,6 +731,16 @@ export default {
     var hours = Number(document.getElementById("new-hours").value || 48);
     var enforceCap = document.getElementById("cap-5").checked;
     callAction({ action: "generate", label: label, expectedOs: expectedOs, hours: hours, enforceCap: enforceCap });
+  });
+
+  document.getElementById("btn-save-rel").addEventListener("click", function() {
+    callAction({
+      action: "set_release",
+      version: document.getElementById("rel-ver").value.trim() || "1.0.1",
+      notes: document.getElementById("rel-notes").value.trim(),
+      winUrl: document.getElementById("rel-win").value.trim(),
+      macUrl: document.getElementById("rel-mac").value.trim()
+    });
   });
 
   document.querySelectorAll(".js-copy").forEach(function(btn) {

@@ -1,8 +1,18 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const ffmpegStatic = require("ffmpeg-static") as string | null;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let ffmpegStatic: string | null = null;
+try {
+  ffmpegStatic = require("ffmpeg-static") as string | null;
+} catch {
+  ffmpegStatic = null;
+}
 
 export interface ExtractAudioOptions {
   inputPath: string;
@@ -12,10 +22,54 @@ export interface ExtractAudioOptions {
 }
 
 export function getFfmpegBinary(): string {
-  if (!ffmpegStatic) {
-    throw new Error("ffmpeg-static binary not found on this platform.");
+  const exe = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+  const candidates: string[] = [];
+  if (ffmpegStatic) candidates.push(ffmpegStatic);
+  candidates.push(
+    path.resolve(__dirname, "..", "..", "node_modules", "ffmpeg-static", exe),
+    path.resolve(__dirname, "..", "..", "bin", exe),
+    path.resolve(__dirname, "..", "..", "..", "bin", exe)
+  );
+  if (process.platform === "win32") {
+    const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    candidates.push(
+      path.join(localApp, "DropCut", "engine", "node_modules", "ffmpeg-static", "ffmpeg.exe"),
+      path.join(localApp, "DropCut", "bin", "ffmpeg.exe"),
+      "C:\\ffmpeg\\bin\\ffmpeg.exe"
+    );
+  } else if (process.platform === "darwin") {
+    const appSup = path.join(os.homedir(), "Library", "Application Support", "DropCut");
+    candidates.push(
+      path.join(appSup, "engine", "node_modules", "ffmpeg-static", "ffmpeg"),
+      path.join(appSup, "bin", "ffmpeg"),
+      "/opt/homebrew/bin/ffmpeg",
+      "/usr/local/bin/ffmpeg"
+    );
   }
-  return ffmpegStatic;
+
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(c) && fs.statSync(c).size > 100_000) {
+        return c;
+      }
+    } catch {
+      // keep probing
+    }
+  }
+
+  // Try system PATH as final fallback
+  try {
+    const cmd = process.platform === "win32" ? "where" : "which";
+    const out = execFileSync(cmd, ["ffmpeg"], { encoding: "utf8", windowsHide: true, timeout: 3000 });
+    const first = out.split(/\r?\n/).map((s) => s.trim()).find((s) => s && fs.existsSync(s));
+    if (first) return first;
+  } catch {
+    // not in PATH
+  }
+
+  throw new Error(
+    "FFmpeg nao encontrado no computador (o antivirus/Windows Defender pode ter bloqueado 'ffmpeg.exe'). Adicione '%LOCALAPPDATA%\\DropCut' nas exclusoes ou reinstale o DropCut."
+  );
 }
 
 function buildInputArgs(opts: {

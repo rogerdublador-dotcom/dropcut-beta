@@ -4984,6 +4984,7 @@
         <span id="footer-last-log" class="footer-last-log">DropCut pronto</span>
       </div>
       <div style="display:flex;align-items:center;flex-shrink:0;">
+        <span id="btn-open-update" class="footer-log-toggle" role="button" tabindex="0" title="Verificar e baixar atualizacoes do DropCut" style="margin-right:6px;border-color:#22d3ee;background-color:#082436;color:#a5f3fc;"><span id="update-btn-label">Update</span></span>
         <span id="btn-open-feedback" class="footer-log-toggle" role="button" tabindex="0" title="Enviar sugestão ou feedback do Beta" style="margin-right:6px;border-color:#f59e0b;background-color:#261b07;color:#fde68a;"><span id="beta-timer-label">Feedback</span></span>
         <span id="footer-log-toggle" class="footer-log-toggle">Logs ▴</span>
       </div>
@@ -5402,6 +5403,42 @@
 
         <div id="btn-tour-start" class="btn-primary" role="button" tabindex="0" style="margin-bottom:0;background-color:#0e7490;border-color:#67e8f9;">
           <span>Começar a Editar no DropCut v1.0!</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL DE ATUALIZACAO DIRETA PELO PLUGIN -->
+    <div id="update-modal" class="modal-backdrop" style="z-index:9992;">
+      <div class="modal-card success" style="border:2px solid #22d3ee;background-color:#0b1224;max-width:360px;">
+        <div class="modal-head">
+          <div class="modal-ico" style="background-color:#082436;border:1.5px solid #22d3ee;">
+            <svg viewBox="0 0 24 24" width="18" height="18">
+              <path d="M12 3v10m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+          </div>
+          <div>
+            <div class="modal-title" id="update-modal-title">Atualizações DropCut</div>
+            <div id="update-modal-vers" style="font-size:10px;color:#67e8f9;font-weight:700;">Verificando versão...</div>
+          </div>
+        </div>
+
+        <div id="update-modal-notes" class="source-banner ready" style="white-space:normal;line-height:1.4;margin-bottom:9px;">
+          Verificando servidor oficial...
+        </div>
+
+        <div id="update-modal-status" style="display:none;font-size:10.5px;margin-bottom:8px;line-height:1.35;"></div>
+
+        <div id="btn-update-download" class="btn-primary" role="button" tabindex="0" style="display:none;margin-bottom:6px;background-color:#0e7490;border-color:#67e8f9;">
+          <span>Baixar Atualização Agora</span>
+        </div>
+
+        <div class="split-tl-row" style="margin-bottom:0;">
+          <div id="btn-update-refresh" class="split-tl-btn" role="button" tabindex="0" style="flex:1;border-color:#2e3c68;">
+            <span>Verificar Novamente</span>
+          </div>
+          <div id="btn-update-close" class="split-tl-btn" role="button" tabindex="0" style="flex:0.7;">
+            <span>Fechar</span>
+          </div>
         </div>
       </div>
     </div>

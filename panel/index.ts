@@ -53,9 +53,11 @@ import {
   analyzeBestMusicPartsOnEngine,
   cancelMulticamJobOnEngine,
   checkEngineHealth,
+  checkUpdateOnEngine,
   detectBeatsOnEngine,
   detectLutProfileOnEngine,
   detectRotateOrientationOnEngine,
+  downloadUpdateOnEngine,
   extractLutReferenceFrameOnEngine,
   getBetaStatusOnEngine,
   getDownloadJobStatus,
@@ -7447,8 +7449,64 @@ async function refreshBetaGate(): Promise<void> {
 }
 
 let welcomeTourChecked = false;
+let updateCheckRan = false;
+let latestUpdateUrl = "";
+
+async function runSilentUpdateCheck(openModal = false): Promise<void> {
+  if (!openModal && updateCheckRan) return;
+  updateCheckRan = true;
+  const btn = $("btn-open-update");
+  const lbl = $("update-btn-label");
+  const titleEl = $("update-modal-title");
+  const versEl = $("update-modal-vers");
+  const notesEl = $("update-modal-notes");
+  const dlBtn = $("btn-update-download");
+  const statusEl = $("update-modal-status");
+  if (openModal) {
+    statusEl.style.display = "none";
+    $("update-modal").classList.add("open");
+    versEl.textContent = "Verificando versão no servidor...";
+  }
+  try {
+    const info = await checkUpdateOnEngine();
+    latestUpdateUrl = info.downloadUrl || "";
+    versEl.textContent = `Instalada: v${info.currentVersion}  •  Última: v${info.latestVersion}`;
+    if (info.hasUpdate) {
+      lbl.textContent = `Nova v${info.latestVersion}!`;
+      btn.style.borderColor = "#10b981";
+      btn.style.backgroundColor = "#064e3b";
+      btn.style.color = "#6ee7b7";
+      titleEl.textContent = `Nova Atualização v${info.latestVersion}!`;
+      notesEl.textContent = info.notes || "Nova versão disponível com melhorias e correções.";
+      dlBtn.style.display = latestUpdateUrl ? "flex" : "none";
+      if (!latestUpdateUrl) {
+        statusEl.style.display = "block";
+        statusEl.style.color = "#fde68a";
+        statusEl.textContent = "Atualização anunciada! Peça o novo link direto ao @rogerhenriqueofficial se o download automático ainda não foi publicado.";
+      }
+      if (!openModal) {
+        logMsg(`Nova atualização DropCut v${info.latestVersion} disponível! Clique em Update no rodapé para baixar.`, "ok");
+      }
+    } else {
+      lbl.textContent = `v${info.currentVersion}`;
+      btn.style.borderColor = "#22d3ee";
+      btn.style.backgroundColor = "#082436";
+      btn.style.color = "#a5f3fc";
+      titleEl.textContent = "DropCut Atualizado!";
+      notesEl.textContent = `Você já está na última versão (v${info.currentVersion}).${info.notes ? ` Novidades: ${info.notes}` : ""}`;
+      dlBtn.style.display = "none";
+    }
+  } catch (err) {
+    if (openModal) {
+      versEl.textContent = "Falha ao verificar servidor";
+      notesEl.textContent = err instanceof Error ? err.message : String(err);
+      dlBtn.style.display = "none";
+    }
+  }
+}
 
 async function maybeShowWelcomeTourOnFirstRun(): Promise<void> {
+  void runSilentUpdateCheck(false);
   if (welcomeTourChecked) return;
   welcomeTourChecked = true;
   try {
@@ -7491,6 +7549,34 @@ function setupBetaModals(): void {
   $("btn-tour-go-ov").addEventListener("click", () => {
     dismissWelcomeTour();
     $("tab-btn-overlays").click();
+  });
+
+  $("btn-open-update").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    void runSilentUpdateCheck(true);
+  });
+  $("btn-update-refresh").addEventListener("click", () => {
+    void runSilentUpdateCheck(true);
+  });
+  $("btn-update-close").addEventListener("click", () => {
+    $("update-modal").classList.remove("open");
+  });
+  $("btn-update-download").addEventListener("click", async () => {
+    const statusEl = $("update-modal-status");
+    try {
+      setGlobalLoader(true, "Baixando atualização do DropCut para Downloads...", 50);
+      const res = await downloadUpdateOnEngine(latestUpdateUrl);
+      setGlobalLoader(false);
+      statusEl.style.display = "block";
+      statusEl.style.color = "#34d399";
+      statusEl.textContent = `✓ Baixado (${(res.bytes / 1048576).toFixed(1)} MB) em: ${res.savedPath}. Feche o Premiere e execute o instalador!`;
+      logMsg(`Atualização v${res.version} baixada em ${res.savedPath}`, "ok");
+    } catch (err) {
+      setGlobalLoader(false);
+      statusEl.style.display = "block";
+      statusEl.style.color = "#fda4af";
+      statusEl.textContent = err instanceof Error ? err.message : String(err);
+    }
   });
 
   $("btn-beta-activate").addEventListener("click", async () => {

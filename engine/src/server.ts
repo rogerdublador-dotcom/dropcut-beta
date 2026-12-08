@@ -93,6 +93,8 @@ import {
 import { renderLocalActivatePage } from "./beta/activatePage.js";
 import {
   activateBetaCode,
+  checkForPluginUpdate,
+  downloadPluginUpdate,
   ensureBetaAuthorizedFast,
   getBetaStatus,
   getLibraryPrefs,
@@ -363,6 +365,19 @@ const server = http.createServer(async (req, res) => {
         offlineOverlaysReady: body.prepareOverlays ? true : undefined,
       });
       sendJson(res, 200, { ok: true, sfxDir, overlaysCount, overlaysDir, prefs });
+      return;
+    }
+
+    if (req.method === "GET" && urlPath === "/api/v1/beta/check-update") {
+      const info = await checkForPluginUpdate();
+      sendJson(res, 200, info);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/download-update") {
+      const body = await readJsonBody<{ url?: string }>(req);
+      const out = await downloadPluginUpdate(body?.url);
+      sendJson(res, 200, out);
       return;
     }
 
