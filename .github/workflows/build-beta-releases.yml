@@ -21,6 +21,14 @@ on:
         description: "Publicar instaladores direto na GitHub Release?"
         type: boolean
         default: true
+      macos_runner:
+        description: "Runner macOS"
+        type: choice
+        default: "macos-15"
+        options:
+          - macos-15
+          - macos-14
+          - macos-latest
       beta_api_url:
         description: "URL do Cloudflare Worker (opcional — ja vem configurada em engine/beta-config.json)"
         required: false
@@ -28,7 +36,7 @@ on:
 
 jobs:
   build-macos:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,8 +99,10 @@ jobs:
           mkdir -p upload-assets
           find dist-artifacts -type f \( -name "*.dmg" -o -name "*.exe" \) -exec cp {} upload-assets/ \;
           ls -lh upload-assets
-          gh release delete "$TAG" -y || true
+          gh release delete "$TAG" --repo "${{ github.repository }}" -y || true
           gh release create "$TAG" upload-assets/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
             --title "DropCut Beta $TAG" \
             --notes "DropCut $TAG: Auto Edit anti-tremor/câmera baixa + Decupagem Completa, Multicam até 50 câmeras HQ 12kHz e Atualização 1-Clique." \
             --latest
