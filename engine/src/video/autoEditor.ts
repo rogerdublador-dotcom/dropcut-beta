@@ -62,12 +62,17 @@ export interface AutoEditPlannedSfx {
   reason: string;
 }
 
+export type AutoEditMode = "highlights" | "complete";
+
 export interface AutoEditJob {
   id: string;
   status: "queued" | "processing" | "done" | "error";
   progress: number;
   stage: string;
   rotatedCount: number;
+  editMode: AutoEditMode;
+  discardedTakesCount: number;
+  filteredBadSeconds: number;
   cuts: AutoEditPlannedCut[];
   sfxCues: AutoEditPlannedSfx[];
   totalDurationSeconds: number;
@@ -87,11 +92,19 @@ interface ClipMetaProbe {
 interface SampleBucket {
   timeSeconds: number;
   lumaMean: number;
+  lumaStd: number;
   sharpness: number;
+  topSharpness: number;
+  edgeDensity: number;
   motion: number;
+  shakeScore: number;
   lumaJump: number;
   audioRms: number;
   audioBurst: number;
+  isShaky: boolean;
+  isLowCamera: boolean;
+  isBadFrame: boolean;
+  isBoundary: boolean;
   score: number;
 }
 
@@ -108,6 +121,7 @@ interface EvaluatedTakeSegment {
   lumaJumpPeak: number;
   audioBurstPeak: number;
   reason: string;
+  badSecondsFiltered?: number;
 }
 
 const DEFAULT_CUT_GAP_SECONDS = 0.28;
@@ -405,20 +419,52 @@ export async function overrideAutoEditClipRotation(params: {
   return { updatedPath: outPath, rotatedAngle: params.angle };
 }
 
+/**
+ * Estimates horizontal & vertical frame shift (dx, dy) between consecutive 1D projections
+ * to detect handheld camera jitter / rapid directional reversals cleanly.
+ */
+function estimateProjectionShift1D(
+  prevProj: Float32Array,
+  currProj: Float32Array,
+  maxShift: number
+): number {
+  const n = currProj.length;
+  if (n <= maxShift * 2 + 4) return 0;
+  let bestShift = 0;
+  let bestErr = Infinity;
+  for (let s = -maxShift; s <= maxShift; s++) {
+    let err = 0;
+    let count = 0;
+    const start = Math.max(0, -s);
+    const end = Math.min(n, n - s);
+    for (let i = start; i < end; i++) {
+      err += Math.abs(currProj[i] - prevProj[i + s]);
+      count += 1;
+    }
+    const meanErr = count > 0 ? err / count : Infinity;
+    if (meanErr < bestErr) {
+      bestErr = meanErr;
+      bestShift = s;
+    }
+  }
+  return bestShift;
+}
+
 async function sampleTakeBuckets(
   filePath: string,
   rangeStart: number,
   rangeEnd: number
 ): Promise<SampleBucket[]> {
   const span = Math.max(0.5, rangeEnd - rangeStart);
-  const effectiveSpan = Math.min(span, 90);
+  const effectiveSpan = Math.min(span, 240);
   const scanStart =
-    span > effectiveSpan ? rangeStart + (span - effectiveSpan) * 0.25 : rangeStart;
-  const sampleFps = effectiveSpan > 40 ? 1 : 2;
+    span > effectiveSpan ? rangeStart + (span - effectiveSpan) * 0.1 : rangeStart;
+  const sampleFps = effectiveSpan > 90 ? 4 : 6;
   const stepSec = 1 / sampleFps;
-  const w = 64;
-  const h = 36;
+  const w = 128;
+  const h = 72;
   const frameBytes = w * h;
+  const topEndRow = Math.floor(h * 0.38);
 
   const [videoOut, audioOut] = await Promise.all([
     runFfmpegCapture([
@@ -460,11 +506,19 @@ async function sampleTakeBuckets(
       {
         timeSeconds: scanStart,
         lumaMean: 100,
+        lumaStd: 30,
         sharpness: 12,
-        motion: 12,
+        topSharpness: 12,
+        edgeDensity: 0.15,
+        motion: 8,
+        shakeScore: 0,
         lumaJump: 0,
         audioRms: 0.1,
         audioBurst: 1,
+        isShaky: false,
+        isLowCamera: false,
+        isBadFrame: false,
+        isBoundary: false,
         score: 0.55,
       },
     ];
@@ -492,71 +546,305 @@ async function sampleTakeBuckets(
   const medianRms =
     nonZeroRms.length > 0 ? nonZeroRms[Math.floor(nonZeroRms.length * 0.5)] : 0.02;
 
-  const buckets: SampleBucket[] = [];
+  const rawMetrics: Array<{
+    timeSeconds: number;
+    lumaMean: number;
+    lumaStd: number;
+    sharpness: number;
+    topSharpness: number;
+    edgeDensity: number;
+    motion: number;
+    shakeScore: number;
+    lumaJump: number;
+    audioRms: number;
+    audioBurst: number;
+  }> = [];
+
   let prevFrame: Buffer | null = null;
   let prevLuma = 0;
+  let prevColProj: Float32Array | null = null;
+  let prevRowProj: Float32Array | null = null;
+  let prevDx = 0;
+  let prevDy = 0;
 
   for (let f = 0; f < frameCount; f++) {
     const startOff = f * frameBytes;
     const frame = videoOut.stdout.subarray(startOff, startOff + frameBytes);
 
     let lumaSum = 0;
+    let lumaSqSum = 0;
     let sharpSum = 0;
+    let topSharpSum = 0;
+    let strongEdges = 0;
     let diffSum = 0;
+
+    const colProj = new Float32Array(w);
+    const rowProj = new Float32Array(h);
 
     for (let y = 0; y < h; y++) {
       const rowOff = y * w;
+      let rowAcc = 0;
       for (let x = 0; x < w; x++) {
         const px = frame[rowOff + x];
         lumaSum += px;
-        if (x + 1 < w) sharpSum += Math.abs(frame[rowOff + x + 1] - px);
-        if (y + 1 < h) sharpSum += Math.abs(frame[rowOff + w + x] - px);
+        lumaSqSum += px * px;
+        rowAcc += px;
+        colProj[x] += px;
+
+        const gx = x + 1 < w ? Math.abs(frame[rowOff + x + 1] - px) : 0;
+        const gy = y + 1 < h ? Math.abs(frame[rowOff + w + x] - px) : 0;
+        const g = gx + gy;
+        sharpSum += g;
+        if (y < topEndRow) topSharpSum += g;
+        if (gx >= 11 || gy >= 11) strongEdges += 1;
         if (prevFrame) diffSum += Math.abs(px - prevFrame[rowOff + x]);
       }
+      rowProj[y] = rowAcc / w;
     }
+    for (let x = 0; x < w; x++) colProj[x] /= h;
 
     const lumaMean = lumaSum / frameBytes;
+    const lumaVar = Math.max(0, lumaSqSum / frameBytes - lumaMean * lumaMean);
+    const lumaStd = Math.sqrt(lumaVar);
     const sharpness = sharpSum / (frameBytes * 2);
-    const motion = prevFrame ? diffSum / frameBytes : 8;
+    const topSharpness = topSharpSum / Math.max(1, topEndRow * w * 2);
+    const edgeDensity = strongEdges / frameBytes;
+    const motion = prevFrame ? diffSum / frameBytes : 6;
     const lumaJump = f > 0 ? Math.abs(lumaMean - prevLuma) : 0;
+
+    // Camera shake estimator via 2nd derivative of 1D projection translation + sign reversals
+    let shakeScore = 0;
+    if (prevColProj && prevRowProj) {
+      const dx = estimateProjectionShift1D(prevColProj, colProj, 9);
+      const dy = estimateProjectionShift1D(prevRowProj, rowProj, 7);
+      const jitterX = Math.abs(dx - prevDx);
+      const jitterY = Math.abs(dy - prevDy);
+      const revX = dx * prevDx < 0 && Math.abs(dx - prevDx) >= 2 ? 1.5 : 0;
+      const revY = dy * prevDy < 0 && Math.abs(dy - prevDy) >= 2 ? 1.8 : 0;
+      shakeScore = jitterX * 0.75 + jitterY * 1.15 + revX + revY;
+      prevDx = dx;
+      prevDy = dy;
+    }
+
     prevFrame = frame;
     prevLuma = lumaMean;
+    prevColProj = colProj;
+    prevRowProj = rowProj;
 
     const rms = rawAudioRms[f] ?? 0;
     const audioBurst = medianRms > 0.0005 ? rms / medianRms : 1;
 
-    const lumaHealth =
-      lumaMean < 14
-        ? 0.05
-        : lumaMean > 246
-          ? 0.35
-          : Math.min(1, Math.max(0.2, (lumaMean - 14) / 110));
-
-    const normMotion =
-      motion <= 38
-        ? Math.min(1, motion / 24)
-        : Math.max(0.35, 1 - (motion - 38) / 55);
-    const normSharpness = Math.min(1, sharpness / 22);
-    const normAudio = Math.min(1, Math.max(0, (audioBurst - 0.85) / 1.8));
-    const normFlash = Math.min(1, lumaJump / 30);
-
-    const score =
-      lumaHealth *
-      (0.36 * normMotion + 0.32 * normSharpness + 0.18 * normAudio + 0.14 * normFlash + 0.08);
-
-    buckets.push({
+    rawMetrics.push({
       timeSeconds: scanStart + f * stepSec,
       lumaMean,
+      lumaStd,
       sharpness,
+      topSharpness,
+      edgeDensity,
       motion,
+      shakeScore,
       lumaJump,
       audioRms: rms,
       audioBurst,
-      score: Math.min(1, Math.max(0, score)),
     });
   }
 
+  // Healthy visual baselines for this clip
+  const healthy = rawMetrics.filter((m) => m.lumaMean >= 16 && m.lumaMean <= 240);
+  const healthySharpness = healthy.map((m) => m.sharpness).sort((a, b) => a - b);
+  const healthyTopSharp = healthy.map((m) => m.topSharpness).sort((a, b) => a - b);
+  const healthyLuma = healthy.map((m) => m.lumaMean).sort((a, b) => a - b);
+
+  const medianSharpness =
+    healthySharpness.length > 0
+      ? healthySharpness[Math.floor(healthySharpness.length * 0.5)]
+      : 7;
+  const medianTopSharp =
+    healthyTopSharp.length > 0
+      ? healthyTopSharp[Math.floor(healthyTopSharp.length * 0.5)]
+      : medianSharpness;
+  const medianLuma =
+    healthyLuma.length > 0 ? healthyLuma[Math.floor(healthyLuma.length * 0.5)] : 90;
+
+  const rawBadFlags = rawMetrics.map((m) => {
+    const isDarkOrBlown = m.lumaMean < 15 || m.lumaMean > 241;
+    const isCoveredOrFlat = m.edgeDensity < 0.042 && m.lumaStd < 16;
+    const isLowCamera =
+      isDarkOrBlown ||
+      isCoveredOrFlat ||
+      (m.topSharpness < Math.max(1.8, medianTopSharp * 0.36) &&
+        (m.motion > 13 || m.lumaMean < medianLuma * 0.62));
+    const isBlurry = m.sharpness < Math.max(2.4, medianSharpness * 0.45);
+    const isShaky =
+      m.shakeScore >= 5.2 ||
+      (m.shakeScore >= 3.4 && m.motion >= 18) ||
+      (m.motion > 26 && m.sharpness < medianSharpness * 0.85);
+    return {
+      isLowCamera,
+      isShaky,
+      isRawBad: isLowCamera || isBlurry || isShaky,
+    };
+  });
+
+  // Guard-band: trim transitional shakes entering/leaving a bad zone cleanly
+  const buckets: SampleBucket[] = rawMetrics.map((m, f) => {
+    const cur = rawBadFlags[f];
+    const prevBad = f > 0 && rawBadFlags[f - 1].isRawBad;
+    const nextBad = f + 1 < rawMetrics.length && rawBadFlags[f + 1].isRawBad;
+    const isEdgeTransition = (prevBad || nextBad) && (m.shakeScore >= 2.6 || m.motion >= 19);
+    const isBadFrame = cur.isRawBad || isEdgeTransition;
+    const isBoundary =
+      f > 0 && (m.motion > 30 || m.lumaJump > 24 || cur.isShaky || cur.isLowCamera);
+
+    const lumaHealth =
+      m.lumaMean < 15
+        ? 0.04
+        : m.lumaMean > 241
+          ? 0.22
+          : Math.min(1, Math.max(0.28, (m.lumaMean - 14) / 100));
+
+    // Penalize camera shake cleanly while rewarding smooth gimbal / subject motion (4..18)
+    const stabilityPenalty = Math.max(0.15, 1 - Math.max(0, m.shakeScore - 1.5) / 5.5);
+    const controlledMotion =
+      m.motion <= 20
+        ? Math.min(1, m.motion / 14)
+        : Math.max(0.12, 1 - (m.motion - 20) / 24);
+    const sharpRatio = medianSharpness > 0 ? m.sharpness / medianSharpness : 1;
+    const normSharpness = Math.min(1, Math.max(0.1, sharpRatio * 0.74));
+    const normEdges = Math.min(1, m.edgeDensity / 0.24);
+    const normAudio = Math.min(1, Math.max(0, (m.audioBurst - 0.85) / 1.8));
+    const normFlash = Math.min(1, m.lumaJump / 28);
+
+    let score =
+      lumaHealth *
+      stabilityPenalty *
+      (0.36 * normSharpness + 0.14 * normEdges + 0.24 * controlledMotion + 0.18 * normAudio + 0.08 * normFlash + 0.06);
+    if (isBadFrame) score *= 0.05;
+
+    return {
+      ...m,
+      isShaky: cur.isShaky,
+      isLowCamera: cur.isLowCamera,
+      isBadFrame,
+      isBoundary,
+      score: Math.min(1, Math.max(0, score)),
+    };
+  });
+
   return buckets;
+}
+
+function chooseCompleteCleanTakes(
+  clip: AutoEditClipInput,
+  mediaPathToPlace: string,
+  wasRotated: boolean,
+  rotatedAngle: RotateAngle,
+  meta: ClipMetaProbe,
+  buckets: SampleBucket[],
+  usableStart: number,
+  usableEnd: number,
+  stepSec: number
+): { segments: EvaluatedTakeSegment[]; badSecondsFiltered: number; fullyDiscarded: boolean } {
+  const badBuckets = buckets.filter((b) => b.isBadFrame).length;
+  const badSecondsFiltered = Number((badBuckets * stepSec).toFixed(2));
+  const cleanBuckets = buckets.length - badBuckets;
+
+  // Reject entire take if >= 88% of frames are shaky / floor / unusable blur
+  if (buckets.length >= 4 && cleanBuckets / buckets.length < 0.12) {
+    return { segments: [], badSecondsFiltered, fullyDiscarded: true };
+  }
+
+  // Group contiguous clean runs (!isBadFrame), allowing at most a single minor frame bridge only if not low-camera/shaky
+  const cleanRuns: Array<{ startIdx: number; endIdx: number }> = [];
+  let runStart = -1;
+  for (let i = 0; i < buckets.length; i++) {
+    const b = buckets[i];
+    if (!b.isBadFrame) {
+      if (runStart < 0) runStart = i;
+    } else {
+      if (runStart >= 0) {
+        cleanRuns.push({ startIdx: runStart, endIdx: i - 1 });
+        runStart = -1;
+      }
+    }
+  }
+  if (runStart >= 0) {
+    cleanRuns.push({ startIdx: runStart, endIdx: buckets.length - 1 });
+  }
+
+  const minRunSec = Math.min(1.05, Math.max(0.75, usableEnd - usableStart));
+  const maxChunkSec = 4.2;
+  const segments: EvaluatedTakeSegment[] = [];
+
+  for (const run of cleanRuns) {
+    const rawIn = Math.max(usableStart, buckets[run.startIdx].timeSeconds);
+    const rawOut = Math.min(usableEnd, buckets[run.endIdx].timeSeconds + stepSec);
+    const runDur = rawOut - rawIn;
+    if (runDur < minRunSec) continue;
+
+    if (runDur <= maxChunkSec) {
+      const slice = buckets.slice(run.startIdx, run.endIdx + 1);
+      const avgScore = slice.reduce((acc, s) => acc + s.score, 0) / Math.max(1, slice.length);
+      const lumaJumpPeak = slice.reduce((m, b) => Math.max(m, b.lumaJump), 0);
+      const audioBurstPeak = slice.reduce((m, b) => Math.max(m, b.audioBurst), 1);
+
+      segments.push({
+        clip,
+        mediaPathToPlace,
+        wasRotated,
+        rotatedAngle,
+        inSeconds: Number(rawIn.toFixed(3)),
+        outSeconds: Number(rawOut.toFixed(3)),
+        durationSeconds: Number(runDur.toFixed(3)),
+        previewTimeSeconds: Number(((rawIn + rawOut) * 0.5).toFixed(2)),
+        energyScore: Number(avgScore.toFixed(3)),
+        lumaJumpPeak,
+        audioBurstPeak,
+        reason: "Decupagem completa (take limpo e estável)",
+        badSecondsFiltered,
+      });
+    } else {
+      // Subdivide long continuous clean runs into rhythmic 2.4..3.8s cuts
+      let curIdx = run.startIdx;
+      while (curIdx <= run.endIdx) {
+        const targetEndIdx = Math.min(
+          run.endIdx,
+          curIdx + Math.round(3.4 / stepSec) - 1
+        );
+        const remainingAfter = (run.endIdx - targetEndIdx) * stepSec;
+        const chunkEndIdx = remainingAfter < 1.25 ? run.endIdx : targetEndIdx;
+
+        const segIn = Math.max(usableStart, buckets[curIdx].timeSeconds);
+        const segOut = Math.min(usableEnd, buckets[chunkEndIdx].timeSeconds + stepSec);
+        const segDur = segOut - segIn;
+        if (segDur >= minRunSec) {
+          const slice = buckets.slice(curIdx, chunkEndIdx + 1);
+          const avgScore = slice.reduce((acc, s) => acc + s.score, 0) / Math.max(1, slice.length);
+          const lumaJumpPeak = slice.reduce((m, b) => Math.max(m, b.lumaJump), 0);
+          const audioBurstPeak = slice.reduce((m, b) => Math.max(m, b.audioBurst), 1);
+
+          segments.push({
+            clip,
+            mediaPathToPlace,
+            wasRotated,
+            rotatedAngle,
+            inSeconds: Number(segIn.toFixed(3)),
+            outSeconds: Number(segOut.toFixed(3)),
+            durationSeconds: Number(segDur.toFixed(3)),
+            previewTimeSeconds: Number(((segIn + segOut) * 0.5).toFixed(2)),
+            energyScore: Number(avgScore.toFixed(3)),
+            lumaJumpPeak,
+            audioBurstPeak,
+            reason: "Decupagem completa (take limpo e contínuo)",
+            badSecondsFiltered,
+          });
+        }
+        curIdx = chunkEndIdx + 1;
+      }
+    }
+  }
+
+  return { segments, badSecondsFiltered, fullyDiscarded: segments.length === 0 };
 }
 
 function chooseAiHighlightsFromTake(
@@ -565,8 +853,9 @@ function chooseAiHighlightsFromTake(
   wasRotated: boolean,
   rotatedAngle: RotateAngle,
   meta: ClipMetaProbe,
-  buckets: SampleBucket[]
-): EvaluatedTakeSegment[] {
+  buckets: SampleBucket[],
+  editMode: AutoEditMode = "highlights"
+): { segments: EvaluatedTakeSegment[]; badSecondsFiltered: number; fullyDiscarded: boolean } {
   const usableStart = Math.max(0, clip.inPointSeconds || 0);
   const clipOutValid =
     clip.outPointSeconds > usableStart + 0.4 ? clip.outPointSeconds : meta.durationSeconds;
@@ -575,33 +864,89 @@ function chooseAiHighlightsFromTake(
     clipOutValid > 0 ? clipOutValid : meta.durationSeconds
   );
   const totalUsable = Math.max(0.8, usableEnd - usableStart);
+  const stepSec =
+    buckets.length >= 2 ? Math.max(0.14, buckets[1].timeSeconds - buckets[0].timeSeconds) : 0.2;
 
-  if (totalUsable <= 1.8) {
-    return [
-      {
-        clip,
-        mediaPathToPlace,
-        wasRotated,
-        rotatedAngle,
-        inSeconds: usableStart,
-        outSeconds: usableStart + totalUsable,
-        durationSeconds: totalUsable,
-        previewTimeSeconds: usableStart + totalUsable * 0.5,
-        energyScore: buckets[0]?.score ?? 0.5,
-        lumaJumpPeak: buckets[0]?.lumaJump ?? 0,
-        audioBurstPeak: buckets[0]?.audioBurst ?? 1,
-        reason: "Take curto aproveitado na íntegra",
-      },
-    ];
+  if (editMode === "complete") {
+    return chooseCompleteCleanTakes(
+      clip,
+      mediaPathToPlace,
+      wasRotated,
+      rotatedAngle,
+      meta,
+      buckets,
+      usableStart,
+      usableEnd,
+      stepSec
+    );
   }
 
+  const badBuckets = buckets.filter((b) => b.isBadFrame).length;
+  const badSecondsFiltered = Number((badBuckets * stepSec).toFixed(2));
+  const cleanBuckets = buckets.length - badBuckets;
+
+  // Discard whole clip if nearly completely shaky / floor-pointed / unusable
+  if (buckets.length >= 5 && cleanBuckets / buckets.length < 0.14) {
+    return { segments: [], badSecondsFiltered, fullyDiscarded: true };
+  }
+
+  if (totalUsable <= 1.8) {
+    // Even on short clips, trim leading/trailing covered-lens or whip-pan edges when clean middle exists
+    let firstClean = 0;
+    while (firstClean < buckets.length - 1 && buckets[firstClean].isBadFrame) firstClean++;
+    let lastClean = buckets.length - 1;
+    while (lastClean > firstClean && buckets[lastClean].isBadFrame) lastClean--;
+
+    const trimIn =
+      firstClean > 0 && lastClean - firstClean >= 2
+        ? Math.max(usableStart, buckets[firstClean].timeSeconds)
+        : usableStart;
+    const trimOut =
+      lastClean < buckets.length - 1 && lastClean - firstClean >= 2
+        ? Math.min(usableEnd, buckets[lastClean].timeSeconds + stepSec)
+        : usableStart + totalUsable;
+    const finalDur = Math.max(0.8, trimOut - trimIn);
+
+    return {
+      segments: [
+        {
+          clip,
+          mediaPathToPlace,
+          wasRotated,
+          rotatedAngle,
+          inSeconds: Number(trimIn.toFixed(3)),
+          outSeconds: Number((trimIn + finalDur).toFixed(3)),
+          durationSeconds: Number(finalDur.toFixed(3)),
+          previewTimeSeconds: Number((trimIn + finalDur * 0.5).toFixed(2)),
+          energyScore: buckets[firstClean]?.score ?? 0.5,
+          lumaJumpPeak: buckets[firstClean]?.lumaJump ?? 0,
+          audioBurstPeak: buckets[firstClean]?.audioBurst ?? 1,
+          reason: "Take curto limpo sem tremor",
+          badSecondsFiltered,
+        },
+      ],
+      badSecondsFiltered,
+      fullyDiscarded: false,
+    };
+  }
+
+  // Boundary-aware smoothing (never blur scores across shot jumps / whip-pans / bad frames)
   const smoothed = buckets.map((b, idx) => {
-    const prev = buckets[Math.max(0, idx - 1)].score;
-    const next = buckets[Math.min(buckets.length - 1, idx + 1)].score;
-    return 0.25 * prev + 0.5 * b.score + 0.25 * next;
+    if (b.isBadFrame) return b.score;
+    let wSum = 0.56;
+    let valSum = 0.56 * b.score;
+    if (idx > 0 && !buckets[idx - 1].isBadFrame && !b.isBoundary) {
+      valSum += 0.22 * buckets[idx - 1].score;
+      wSum += 0.22;
+    }
+    if (idx + 1 < buckets.length && !buckets[idx + 1].isBadFrame && !buckets[idx + 1].isBoundary) {
+      valSum += 0.22 * buckets[idx + 1].score;
+      wSum += 0.22;
+    }
+    return valSum / wSum;
   });
 
-  const maxHighlights = totalUsable >= 12 ? 2 : 1;
+  const maxHighlights = totalUsable >= 24 ? 4 : totalUsable >= 15 ? 3 : totalUsable >= 7 ? 2 : 1;
   const pickedIndices: number[] = [];
 
   const ranked = smoothed
@@ -610,55 +955,102 @@ function chooseAiHighlightsFromTake(
 
   for (const cand of ranked) {
     if (pickedIndices.length >= maxHighlights) break;
+    if (buckets[cand.idx].isBadFrame) continue;
     const candTime = buckets[cand.idx].timeSeconds;
     const tooClose = pickedIndices.some(
-      (pi) => Math.abs(buckets[pi].timeSeconds - candTime) < 4.2
+      (pi) => Math.abs(buckets[pi].timeSeconds - candTime) < 3.6
     );
     if (tooClose) continue;
-    if (pickedIndices.length > 0 && cand.val < smoothed[pickedIndices[0]] * 0.78) {
+    if (pickedIndices.length > 0 && cand.val < smoothed[pickedIndices[0]] * 0.72) {
       continue;
     }
     pickedIndices.push(cand.idx);
   }
 
-  if (pickedIndices.length === 0) pickedIndices.push(0);
+  if (pickedIndices.length === 0) {
+    if (ranked.length > 0 && !buckets[ranked[0].idx].isBadFrame) {
+      pickedIndices.push(ranked[0].idx);
+    } else {
+      return { segments: [], badSecondsFiltered, fullyDiscarded: true };
+    }
+  }
   pickedIndices.sort((a, b) => a - b);
 
   const segments: EvaluatedTakeSegment[] = [];
   for (const idx of pickedIndices) {
     const center = buckets[idx];
-    const localEnergy = smoothed[idx];
+    const peakEnergy = smoothed[idx];
 
-    let aiDur = 2.4;
-    let paceLabel = "Dinâmico IA";
-    if (localEnergy >= 0.64) {
-      aiDur = 1.45 + (1 - Math.min(1, localEnergy)) * 1.4;
-      paceLabel = "Corte rápido de alta energia";
-    } else if (localEnergy >= 0.42) {
-      aiDur = 2.15 + (0.64 - localEnergy) * 3.5;
-      paceLabel = "Corte rítmico equilibrado";
-    } else {
-      aiDur = 3.0 + (0.42 - localEnergy) * 2.2;
-      paceLabel = "Take atmosférico / respiro";
+    const targetMinDur = peakEnergy >= 0.65 ? 1.25 : 1.75;
+    const targetMaxDur = peakEnergy >= 0.65 ? 2.75 : peakEnergy >= 0.42 ? 3.35 : 3.9;
+    const keepThreshold = peakEnergy * 0.52;
+
+    // Expand Left & Right from the action peak, stopping strictly before any whip-pan, shake, low-camera, or blur
+    let inIdx = idx;
+    let outIdx = idx;
+
+    while (true) {
+      const curDur = (outIdx - inIdx + 1) * stepSec;
+      if (curDur >= targetMaxDur) break;
+
+      const canLeft =
+        inIdx > 0 &&
+        !buckets[inIdx - 1].isBadFrame &&
+        !buckets[inIdx].isBoundary &&
+        (curDur < targetMinDur || smoothed[inIdx - 1] >= keepThreshold);
+
+      const canRight =
+        outIdx + 1 < buckets.length &&
+        !buckets[outIdx + 1].isBadFrame &&
+        !buckets[outIdx + 1].isBoundary &&
+        (curDur < targetMinDur || smoothed[outIdx + 1] >= keepThreshold);
+
+      if (!canLeft && !canRight) break;
+      if (canLeft && (!canRight || smoothed[inIdx - 1] >= smoothed[outIdx + 1])) {
+        inIdx -= 1;
+      } else if (canRight) {
+        outIdx += 1;
+      }
     }
-    aiDur = Math.max(1.2, Math.min(4.2, Math.min(aiDur, totalUsable)));
 
-    let segIn = center.timeSeconds - aiDur * 0.35;
-    if (segIn < usableStart) segIn = usableStart;
-    let segOut = segIn + aiDur;
-    if (segOut > usableEnd) {
-      segOut = usableEnd;
-      segIn = Math.max(usableStart, segOut - aiDur);
+    // Audio transient guard: avoid clipping a loud vocal phrase / drum hit right on the boundary
+    if (inIdx > 0 && !buckets[inIdx - 1].isBadFrame && !buckets[inIdx].isBoundary && buckets[inIdx].audioBurst >= 1.45) {
+      inIdx -= 1;
+    }
+    if (
+      outIdx + 1 < buckets.length &&
+      !buckets[outIdx + 1].isBadFrame &&
+      !buckets[outIdx + 1].isBoundary &&
+      buckets[outIdx].audioBurst >= 1.45
+    ) {
+      outIdx += 1;
     }
 
-    const windowBuckets = buckets.filter(
-      (b) => b.timeSeconds >= segIn && b.timeSeconds <= segOut
-    );
+    let segIn = Math.max(usableStart, buckets[inIdx].timeSeconds);
+    let segOut = Math.min(usableEnd, buckets[outIdx].timeSeconds + stepSec);
+
+    if (segOut - segIn < 1.15) {
+      const need = 1.15 - (segOut - segIn);
+      segIn = Math.max(usableStart, segIn - need * 0.4);
+      segOut = Math.min(usableEnd, segIn + 1.15);
+      if (segOut - segIn < 1.15) {
+        segIn = Math.max(usableStart, segOut - 1.15);
+      }
+    }
+
+    const windowBuckets = buckets.slice(inIdx, outIdx + 1);
     const lumaJumpPeak = windowBuckets.reduce((m, b) => Math.max(m, b.lumaJump), center.lumaJump);
     const audioBurstPeak = windowBuckets.reduce(
       (m, b) => Math.max(m, b.audioBurst),
       center.audioBurst
     );
+
+    let paceLabel = "Foco nítido + ritmo equilibrado";
+    if (peakEnergy >= 0.64) {
+      paceLabel = audioBurstPeak >= 1.5 ? "Pico vocal/palco com foco nítido" : "Corte rápido estável de alta energia";
+    } else if (peakEnergy < 0.42) {
+      paceLabel = "Take estável / atmosférico";
+    }
 
     segments.push({
       clip,
@@ -669,14 +1061,15 @@ function chooseAiHighlightsFromTake(
       outSeconds: Number(segOut.toFixed(3)),
       durationSeconds: Number((segOut - segIn).toFixed(3)),
       previewTimeSeconds: Number(((segIn + segOut) * 0.5).toFixed(2)),
-      energyScore: Number(localEnergy.toFixed(3)),
+      energyScore: Number(peakEnergy.toFixed(3)),
       lumaJumpPeak,
       audioBurstPeak,
       reason: paceLabel,
+      badSecondsFiltered,
     });
   }
 
-  return segments;
+  return { segments, badSecondsFiltered, fullyDiscarded: false };
 }
 
 function snapCutDurationToBeats(
@@ -855,6 +1248,7 @@ export async function executeAutoEditJob(
     sequenceHeight: number;
     autoRotate: boolean;
     autoSfx: boolean;
+    editMode?: AutoEditMode;
     beatMarkersSeconds?: number[];
     gapSeconds?: number;
     gapMode?: "auto" | "fixed";
@@ -863,12 +1257,17 @@ export async function executeAutoEditJob(
   try {
     job.status = "processing";
     job.progress = 2;
-    job.stage = "Inicializando detector neural de rotação IA...";
+    job.stage = "Inicializando detector neural de rotação e estabilidade IA...";
 
     const clips = params.clips;
     if (clips.length === 0) {
       throw new Error("Nenhum clipe válido enviado para o Auto Edit.");
     }
+
+    const editMode: AutoEditMode = params.editMode === "complete" ? "complete" : "highlights";
+    job.editMode = editMode;
+    job.discardedTakesCount = 0;
+    job.filteredBadSeconds = 0;
 
     const gapMode: "auto" | "fixed" = params.gapMode === "fixed" ? "fixed" : "auto";
     const gapSeconds =
@@ -881,12 +1280,13 @@ export async function executeAutoEditJob(
     const seqIsVertical = params.sequenceHeight > params.sequenceWidth;
     // Key by normalized file path + clip sub-range so each clip is analyzed independently
     const evaluatedSegments: EvaluatedTakeSegment[] = [];
+    const fallbackBestPerClip: EvaluatedTakeSegment[] = [];
 
     for (let i = 0; i < clips.length; i++) {
       const clip = clips[i];
       const basePct = Math.round((i / clips.length) * 84);
       job.progress = Math.max(3, basePct);
-      job.stage = `Analisando take ${i + 1}/${clips.length}: ${clip.clipName}`;
+      job.stage = `Analisando tremor e nitidez (${i + 1}/${clips.length}): ${clip.clipName}`;
 
       await access(clip.mediaPath);
       let meta = await probeClipMeta(clip.mediaPath);
@@ -933,20 +1333,53 @@ export async function executeAutoEditJob(
         }
       }
 
-      job.stage = `Melhores momentos (${i + 1}/${clips.length}): ${clip.clipName}`;
+      job.stage =
+        editMode === "complete"
+          ? `Decupagem completa (${i + 1}/${clips.length}): ${clip.clipName}`
+          : `Melhores momentos (${i + 1}/${clips.length}): ${clip.clipName}`;
       const buckets = await sampleTakeBuckets(mediaPathToPlace, rangeStart, rangeEnd);
-      const picks = chooseAiHighlightsFromTake(
+      const analyzed = chooseAiHighlightsFromTake(
         clip,
         mediaPathToPlace,
         wasRotated,
         rotatedAngle,
         meta,
-        buckets
+        buckets,
+        editMode
       );
-      if (confNote) {
-        for (const p of picks) p.reason += confNote;
+      job.filteredBadSeconds = Number((job.filteredBadSeconds + analyzed.badSecondsFiltered).toFixed(1));
+      if (analyzed.fullyDiscarded) {
+        job.discardedTakesCount += 1;
+        // Keep one fallback segment just in case EVERY take in the batch is rejected
+        if (fallbackBestPerClip.length === 0 && buckets.length > 0) {
+          const bestB = [...buckets].sort((a, b) => b.score - a.score)[0];
+          const fIn = Math.max(rangeStart, bestB.timeSeconds);
+          const fOut = Math.min(rangeEnd, fIn + 1.5);
+          fallbackBestPerClip.push({
+            clip,
+            mediaPathToPlace,
+            wasRotated,
+            rotatedAngle,
+            inSeconds: Number(fIn.toFixed(3)),
+            outSeconds: Number(fOut.toFixed(3)),
+            durationSeconds: Number(Math.max(0.8, fOut - fIn).toFixed(3)),
+            previewTimeSeconds: Number(((fIn + fOut) * 0.5).toFixed(2)),
+            energyScore: bestB.score,
+            lumaJumpPeak: bestB.lumaJump,
+            audioBurstPeak: bestB.audioBurst,
+            reason: "Melhor trecho disponível (lote inteiro instável)",
+          });
+        }
+      } else {
+        if (confNote) {
+          for (const p of analyzed.segments) p.reason += confNote;
+        }
+        evaluatedSegments.push(...analyzed.segments);
       }
-      evaluatedSegments.push(...picks);
+    }
+
+    if (evaluatedSegments.length === 0 && fallbackBestPerClip.length > 0) {
+      evaluatedSegments.push(...fallbackBestPerClip);
     }
 
     job.progress = 90;

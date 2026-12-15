@@ -14,6 +14,7 @@ import {
   type PrprojCutQuery,
 } from "../services/engineClient";
 import { ensureBin, findProjectItemsByPaths, isVideoClipTrackItem } from "./timeline";
+import { placeAdjustmentLayerAtSpan } from "./effects";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ppro = require("premierepro") as premierepro;
@@ -201,8 +202,18 @@ export async function scanSequenceForMulticam(): Promise<MulticamScanResult> {
 export async function applyMulticamSyncToTimeline(
   scan: MulticamScanResult,
   syncedClips: MulticamSyncedClip[],
-  opts?: { separateTracks?: boolean }
-): Promise<{ movedAudioCount: number; movedVideoCount: number; separatedTracks: boolean }> {
+  opts?: {
+    separateTracks?: boolean;
+    isolateUnsynced?: boolean;
+    markUnsyncedLayer?: boolean;
+  }
+): Promise<{
+  movedAudioCount: number;
+  movedVideoCount: number;
+  separatedTracks: boolean;
+  unsyncedCount: number;
+  unsyncedLayerPlaced: boolean;
+}> {
   const toMove = syncedClips.filter(
     (c) => c.matched && Math.abs(c.deltaSeconds) >= 0.002
   );
@@ -211,7 +222,7 @@ export async function applyMulticamSyncToTimeline(
   let movedVideoCount = 0;
 
   if (toMove.length > 0) {
-    // Step 1: Move all audio track items
+    // Step 1: Move all matched audio track items
     let okAudio = false;
 
     scan.project.lockedAccess(() => {
@@ -235,9 +246,10 @@ export async function applyMulticamSyncToTimeline(
     for (const itemRes of toMove) {
       const rt = scan.runtimeMap.get(itemRes.id);
       if (!rt) continue;
+      const moveThresh = Math.min(0.001, Math.abs(itemRes.deltaSeconds) * 0.25);
       for (const lv of rt.linkedVideoItems) {
         const curStart = await lv.item.getStartTime();
-        if (Math.abs(curStart.seconds - lv.oldStartSeconds) < 0.01) {
+        if (Math.abs(curStart.seconds - lv.oldStartSeconds) <= moveThresh) {
           pendingVideoMoves.push({ item: lv.item, deltaSeconds: itemRes.deltaSeconds });
         }
       }
@@ -360,7 +372,134 @@ export async function applyMulticamSyncToTimeline(
     }
   }
 
-  return { movedAudioCount, movedVideoCount, separatedTracks };
+  // Step 4: Isolate unmatched clips cleanly after the synced block + optional "NÃO SINCRONIZADO" Adjustment Layer
+  const unmatchedClips = syncedClips.filter((c) => !c.matched);
+  let unsyncedLayerPlaced = false;
+
+  if (unmatchedClips.length > 0 && opts?.isolateUnsynced !== false) {
+    let syncedMaxEnd = 0;
+    for (const sc of syncedClips) {
+      if (sc.matched) {
+        const endSec = sc.newStartSeconds + Math.max(0.5, sc.durationSeconds || 0);
+        if (endSec > syncedMaxEnd) syncedMaxEnd = endSec;
+      }
+    }
+
+    const step = separatedTracks ? 2 : 1;
+    const occupiedSorted = Array.from(new Set(scan.tracks.map((t) => t.trackIndex))).sort((a, b) => a - b);
+    const resolveFinalTrackIdx = (origTrackIdx: number): number => {
+      if (!separatedTracks) return origTrackIdx;
+      const pos = occupiedSorted.indexOf(origTrackIdx);
+      return pos >= 1 ? pos * step : origTrackIdx;
+    };
+
+    const unsyncedStartSec = syncedMaxEnd > 0 ? syncedMaxEnd + 6.0 : 0;
+    let cursorSec = unsyncedStartSec;
+    let maxUnsyncedVideoTrack = 0;
+
+    // Rescan moved track items so we move exact current Audio + Video items even if tracks were separated
+    const audioCountNow = await scan.sequence.getAudioTrackCount();
+    const videoCountNow = await scan.sequence.getVideoTrackCount();
+    const audioTrackItemsCache = new Map<number, AudioClipTrackItem[]>();
+    const videoTrackItemsCache = new Map<number, VideoClipTrackItem[]>();
+
+    for (let a = 0; a < audioCountNow; a++) {
+      const tr = await scan.sequence.getAudioTrack(a);
+      audioTrackItemsCache.set(a, tr.getTrackItems(ppro.Constants.TrackItemType.CLIP, false));
+    }
+    for (let v = 0; v < videoCountNow; v++) {
+      const tr = await scan.sequence.getVideoTrack(v);
+      videoTrackItemsCache.set(v, tr.getTrackItems(ppro.Constants.TrackItemType.CLIP, false));
+    }
+
+    for (const uc of unmatchedClips) {
+      const finalTrackIdx = resolveFinalTrackIdx(uc.trackIndex);
+      if (finalTrackIdx > maxUnsyncedVideoTrack) maxUnsyncedVideoTrack = finalTrackIdx;
+
+      const origClipInput = scan.clips.find((c) => c.id === uc.id);
+      const origInSec = origClipInput?.inSeconds ?? 0;
+
+      // Match current track item by name + inPoint + oldStart
+      let targetAudio: AudioClipTrackItem | undefined;
+      for (const ai of audioTrackItemsCache.get(finalTrackIdx) ?? []) {
+        try {
+          const [nm, inPt, st] = await Promise.all([ai.getName(), ai.getInPoint(), ai.getStartTime()]);
+          if (
+            nm === uc.name &&
+            Math.abs(inPt.seconds - origInSec) < 0.05 &&
+            Math.abs(st.seconds - uc.oldStartSeconds) < 0.15
+          ) {
+            targetAudio = ai;
+            break;
+          }
+        } catch {
+          // Ignore
+        }
+      }
+
+      if (targetAudio) {
+        const curAStart = await targetAudio.getStartTime();
+        const deltaA = cursorSec - curAStart.seconds;
+        if (Math.abs(deltaA) >= 0.002) {
+          scan.project.lockedAccess(() => {
+            scan.project.executeTransaction((ca) => {
+              ca.addAction(targetAudio!.createMoveAction(ppro.TickTime.createWithSeconds(deltaA)));
+            }, "DropCut Multicam: Separar não sincronizado (Áudio)");
+          });
+        }
+
+        // Also ensure linked video moves cleanly if Link Selection didn't shift it
+        for (const vi of videoTrackItemsCache.get(finalTrackIdx) ?? []) {
+          try {
+            const [vIn, vSt] = await Promise.all([vi.getInPoint(), vi.getStartTime()]);
+            if (Math.abs(vIn.seconds - origInSec) < 0.05 && Math.abs(vSt.seconds - uc.oldStartSeconds) < 0.15) {
+              const deltaV = cursorSec - vSt.seconds;
+              if (Math.abs(deltaV) >= 0.002) {
+                scan.project.lockedAccess(() => {
+                  scan.project.executeTransaction((ca) => {
+                    ca.addAction(vi.createMoveAction(ppro.TickTime.createWithSeconds(deltaV)));
+                  }, "DropCut Multicam: Separar não sincronizado (Vídeo)");
+                });
+              }
+              break;
+            }
+          } catch {
+            // Ignore
+          }
+        }
+      }
+
+      const dur = Math.max(1.0, uc.durationSeconds || 5.0);
+      cursorSec += dur + 1.0;
+    }
+
+    const unsyncedEndSec = Math.max(unsyncedStartSec + 1.0, cursorSec - 1.0);
+    if (opts?.markUnsyncedLayer !== false) {
+      try {
+        await placeAdjustmentLayerAtSpan({
+          project: scan.project,
+          sequence: scan.sequence,
+          startSeconds: unsyncedStartSec,
+          endSeconds: unsyncedEndSec,
+          destTrackIdx: maxUnsyncedVideoTrack + 1,
+          trackItemName: "NÃO SINCRONIZADO",
+          labelColorKey: "mango",
+          preferDedicatedProjectItem: true,
+        });
+        unsyncedLayerPlaced = true;
+      } catch {
+        // Non-fatal if Premiere blocks adjustment import
+      }
+    }
+  }
+
+  return {
+    movedAudioCount,
+    movedVideoCount,
+    separatedTracks,
+    unsyncedCount: unmatchedClips.length,
+    unsyncedLayerPlaced,
+  };
 }
 
 export interface MulticamDiskFileEntry {
@@ -381,7 +520,15 @@ export async function placeSyncedMulticamFilesOnPremiere(opts: {
   files: MulticamDiskFileEntry[];
   syncedResults: MulticamSyncedClip[];
   separateTracks?: boolean;
-}): Promise<{ sequenceName: string; placedCount: number; trackStep: number }> {
+  isolateUnsynced?: boolean;
+  markUnsyncedLayer?: boolean;
+}): Promise<{
+  sequenceName: string;
+  placedCount: number;
+  trackStep: number;
+  unsyncedCount: number;
+  unsyncedLayerPlaced: boolean;
+}> {
   const project = await ppro.Project.getActiveProject();
   if (!project) throw new Error("Nenhum projeto ativo no Premiere.");
 
@@ -411,8 +558,13 @@ export async function placeSyncedMulticamFilesOnPremiere(opts: {
     });
     const seqName = `DropCut Multicam (${stamp})`;
 
-    // If Camera 1 (trackIndex 0) has a video clip, create sequence from it to inherit exact FPS/resolution
-    const cam1First = opts.files.find((f) => f.trackIndex === 0 && !f.isAudioOnly);
+    // Prefer first matched Camera 1 video clip (or any matched video clip) as sequence preset seed
+    const cam1First = opts.files.find((f) => {
+      if (f.trackIndex !== 0 || f.isAudioOnly) return false;
+      const r = opts.syncedResults.find((x) => x.id === f.id);
+      return r ? r.matched : true;
+    }) ?? opts.files.find((f) => f.trackIndex === 0 && !f.isAudioOnly);
+
     const seedProjItem = cam1First ? itemMap.get(cam1First.mediaPath) : undefined;
     const seedClipProj = seedProjItem ? ppro.ClipProjectItem.cast(seedProjItem) : undefined;
 
@@ -465,7 +617,6 @@ export async function placeSyncedMulticamFilesOnPremiere(opts: {
   const seqEditor = ppro.SequenceEditor.getEditor(sequence);
   let placedCount = alreadyPlacedSeedId ? 1 : 0;
 
-  // Compute non-overlapping placement sorted ascending by destination track index
   const seedResObj = alreadyPlacedSeedId
     ? opts.syncedResults.find((r) => r.id === alreadyPlacedSeedId)
     : undefined;
@@ -473,33 +624,36 @@ export async function placeSyncedMulticamFilesOnPremiere(opts: {
     ? seedResObj.newStartSeconds + Math.max(0.5, seedResObj.durationSeconds ?? 5)
     : 0;
 
-  const trackCursorMap = new Map<number, number>();
-  if (alreadyPlacedSeedId && seedEndSec > 0) {
-    trackCursorMap.set(0, baseOffsetSeconds + seedEndSec);
+  let syncedMaxEnd = alreadyPlacedSeedId && seedEndSec > 0 ? baseOffsetSeconds + seedEndSec : baseOffsetSeconds;
+
+  const matchedFiles: MulticamDiskFileEntry[] = [];
+  const unmatchedFiles: MulticamDiskFileEntry[] = [];
+  for (const file of opts.files) {
+    const res = opts.syncedResults.find((r) => r.id === file.id);
+    if (res && !res.matched && opts.isolateUnsynced !== false) {
+      unmatchedFiles.push(file);
+    } else {
+      matchedFiles.push(file);
+    }
   }
 
-  const sortedFiles = [...opts.files].sort((a, b) => a.trackIndex - b.trackIndex);
+  matchedFiles.sort((a, b) => a.trackIndex - b.trackIndex);
 
   let okPlace = false;
   project.lockedAccess(() => {
     okPlace = project.executeTransaction((compoundAction) => {
-      for (const file of sortedFiles) {
+      for (const file of matchedFiles) {
         if (file.id === alreadyPlacedSeedId) continue;
         const projItem = itemMap.get(file.mediaPath);
         if (!projItem) continue;
 
         const targetTrack = file.trackIndex * trackStep;
         const res = opts.syncedResults.find((r) => r.id === file.id);
-        let targetTimeSec = baseOffsetSeconds + (res ? res.newStartSeconds : 0);
-
-        // If unmatched take on same track would collide at 0s, place sequentially with 2s spacing
-        const prevEnd = trackCursorMap.get(targetTrack);
-        if (res && !res.matched && prevEnd !== undefined && targetTimeSec < prevEnd + 0.1) {
-          targetTimeSec = prevEnd + 2.0;
+        const targetTimeSec = baseOffsetSeconds + (res ? res.newStartSeconds : 0);
+        const durSec = Math.max(0.5, res?.durationSeconds ?? 5);
+        if (targetTimeSec + durSec > syncedMaxEnd) {
+          syncedMaxEnd = targetTimeSec + durSec;
         }
-        const resDur = res?.durationSeconds ?? 0;
-        const durSec = resDur > 0 ? resDur : 5;
-        trackCursorMap.set(targetTrack, Math.max(prevEnd ?? 0, targetTimeSec + durSec));
 
         const timeTick = ppro.TickTime.createWithSeconds(Math.max(0, targetTimeSec));
         const videoIdx = file.isAudioOnly ? 0 : targetTrack;
@@ -512,11 +666,71 @@ export async function placeSyncedMulticamFilesOnPremiere(opts: {
     }, "DropCut Multicam: Inserir Câmeras e Áudios Sincronizados");
   });
 
+  // Place all unmatched takes clearly separated AFTER the synchronized block + Adjustment Layer "NÃO SINCRONIZADO"
+  let unsyncedLayerPlaced = false;
+  if (unmatchedFiles.length > 0) {
+    const unsyncedStartSec = syncedMaxEnd + 6.0;
+    let cursorSec = unsyncedStartSec;
+    let maxUnsyncedVideoTrack = 0;
+
+    project.lockedAccess(() => {
+      const okUn = project.executeTransaction((compoundAction) => {
+        for (const file of unmatchedFiles) {
+          if (file.id === alreadyPlacedSeedId) continue;
+          const projItem = itemMap.get(file.mediaPath);
+          if (!projItem) continue;
+
+          const targetTrack = file.trackIndex * trackStep;
+          if (!file.isAudioOnly && targetTrack > maxUnsyncedVideoTrack) {
+            maxUnsyncedVideoTrack = targetTrack;
+          }
+          const res = opts.syncedResults.find((r) => r.id === file.id);
+          const durSec = Math.max(1.0, res?.durationSeconds ?? 5);
+
+          const timeTick = ppro.TickTime.createWithSeconds(Math.max(0, cursorSec));
+          const videoIdx = file.isAudioOnly ? 0 : targetTrack;
+          const audioIdx = targetTrack;
+          compoundAction.addAction(
+            seqEditor.createOverwriteItemAction(projItem, timeTick, videoIdx, audioIdx)
+          );
+          placedCount += 1;
+          cursorSec += durSec + 1.0;
+        }
+      }, "DropCut Multicam: Separar Takes Não Sincronizados");
+      if (okUn) okPlace = true;
+    });
+
+    const unsyncedEndSec = Math.max(unsyncedStartSec + 1.0, cursorSec - 1.0);
+    if (opts.markUnsyncedLayer !== false) {
+      try {
+        await placeAdjustmentLayerAtSpan({
+          project,
+          sequence,
+          startSeconds: unsyncedStartSec,
+          endSeconds: unsyncedEndSec,
+          destTrackIdx: maxUnsyncedVideoTrack + 1,
+          trackItemName: "NÃO SINCRONIZADO",
+          labelColorKey: "mango",
+          preferDedicatedProjectItem: true,
+        });
+        unsyncedLayerPlaced = true;
+      } catch {
+        // Non-fatal if Premiere refuses Adjustment Layer
+      }
+    }
+  }
+
   if (!okPlace && placedCount <= (alreadyPlacedSeedId ? 1 : 0)) {
     throw new Error("Falha ao inserir os clipes sincronizados na sequência do Premiere.");
   }
 
-  return { sequenceName: sequence.name || "Multicam Sync", placedCount, trackStep };
+  return {
+    sequenceName: sequence.name || "Multicam Sync",
+    placedCount,
+    trackStep,
+    unsyncedCount: unmatchedFiles.length,
+    unsyncedLayerPlaced,
+  };
 }
 
 export interface MappedCameraCut {

@@ -15,6 +15,10 @@ function clampDimension(val: number | undefined, fallback: number): number {
   return n % 2 === 0 ? n : n + 1;
 }
 
+function escapeXmlText(val: string): string {
+  return val.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 /**
  * Generates a fresh Premiere Pro (.prproj) seed project containing a native
  * Adjustment Layer matching the active sequence dimensions so the UXP plugin
@@ -22,10 +26,13 @@ function clampDimension(val: number | undefined, fallback: number): number {
  */
 export async function createAdjustmentLayerTemplateProject(
   widthInput?: number,
-  heightInput?: number
+  heightInput?: number,
+  layerNameInput?: string
 ): Promise<{ prprojPath: string; sequenceGuid: string }> {
   const width = clampDimension(widthInput, 1920);
   const height = clampDimension(heightInput, 1080);
+  const rawLayerName = (layerNameInput || "").trim() || "Camada de Ajuste";
+  const safeXmlName = escapeXmlText(rawLayerName);
 
   const gz = await fs.readFile(BASE_TEMPLATE_PRPROJ);
   let xml = zlib.gunzipSync(gz).toString("utf8");
@@ -102,7 +109,7 @@ export async function createAdjustmentLayerTemplateProject(
 \t<SubClip ObjectID="202" ClassID="e0c58dc9-dbdd-4166-aef7-5db7e3f22e84" Version="5">
 \t\t<Clip ObjectRef="203"/>
 \t\t<MasterClip ObjectURef="${mcUid}"/>
-\t\t<Name>Camada de Ajuste</Name>
+\t\t<Name>${safeXmlName}</Name>
 \t\t<OrigChGrp>0</OrigChGrp>
 \t</SubClip>
 \t<VideoClip ObjectID="203" ClassID="9308dbef-2440-4acb-9ab2-953b9a4e82ec" Version="11">
@@ -132,7 +139,7 @@ export async function createAdjustmentLayerTemplateProject(
 \t\t\t<Clip Index="0" ObjectRef="206"/>
 \t\t</Clips>
 \t\t<AudioClipChannelGroups ObjectRef="207"/>
-\t\t<Name>Camada de Ajuste</Name>
+\t\t<Name>${safeXmlName}</Name>
 \t\t<MasterClipChangeVersion>1</MasterClipChangeVersion>
 \t\t<AudioPreset>00000000-0000-0000-0000-000000000000</AudioPreset>
 \t\t<DefMappingID>00000000-0000-0000-0000-000000000000</DefMappingID>
@@ -140,7 +147,7 @@ export async function createAdjustmentLayerTemplateProject(
 \t</MasterClip>
 \t<ClipLoggingInfo ObjectID="205" ClassID="77ab7fdd-dcdf-465d-9906-7a330ca1e738" Version="8">
 \t\t<CaptureMode>2</CaptureMode>
-\t\t<ClipName>Camada de Ajuste</ClipName>
+\t\t<ClipName>${safeXmlName}</ClipName>
 \t\t<TimecodeFormat>104</TimecodeFormat>
 \t\t<MediaFrameRate>10594584000</MediaFrameRate>
 \t</ClipLoggingInfo>
@@ -165,7 +172,7 @@ export async function createAdjustmentLayerTemplateProject(
 \t\t<ModificationState Encoding="base64" BinaryHash="82c86a68-ae7e-4513-72b1-ac990000001c"/>
 \t\t<FilePath>1196574294</FilePath>
 \t\t<ImplementationID>42008e7a-de6f-4270-96de-7e287abb9b4b</ImplementationID>
-\t\t<Title>Camada de Ajuste</Title>
+\t\t<Title>${safeXmlName}</Title>
 \t\t<Infinite>true</Infinite>
 \t\t<ConformedAudioRate>9223372036854775807</ConformedAudioRate>
 \t\t<ContentAndMetadataState>00000000-0000-0000-0000-000000000000</ContentAndMetadataState>
@@ -191,7 +198,7 @@ export async function createAdjustmentLayerTemplateProject(
 \t\t\t\t</Properties>
 \t\t\t\t<ID>1000005</ID>
 \t\t\t</Node>
-\t\t\t<Name>Camada de Ajuste</Name>
+\t\t\t<Name>${safeXmlName}</Name>
 \t\t</ProjectItem>
 \t\t<MasterClip ObjectURef="${mcUid}"/>
 \t</ClipProjectItem>
@@ -201,7 +208,14 @@ export async function createAdjustmentLayerTemplateProject(
 
   const outDir = path.join(os.homedir(), "Documents", "DropCut", "Templates");
   await fs.mkdir(outDir, { recursive: true });
-  const prprojPath = path.join(outDir, `DropCut_Camada_Ajuste_${width}x${height}.prproj`);
+  const slug = rawLayerName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+  const suffix = slug && slug !== "Camada_de_Ajuste" ? `_${slug}` : "";
+  const prprojPath = path.join(outDir, `DropCut_Camada_Ajuste_${width}x${height}${suffix}.prproj`);
   await fs.writeFile(prprojPath, zlib.gzipSync(Buffer.from(xml, "utf8")));
 
   return { prprojPath, sequenceGuid: seedSeqGuid };

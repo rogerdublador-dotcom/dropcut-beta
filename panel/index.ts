@@ -45,12 +45,14 @@ import {
   placeOverlayAtPlayhead,
   placeStemsOnTimeline,
   removeMarkersFromSequence,
+  removeOriginalAutoEditClipsFromTimeline,
   replaceAutoEditClipRotationOnTimeline,
   type SelectedTimelineAudioInfo,
 } from "./src/premiere/timeline";
 import {
   activateBetaCodeOnEngine,
   analyzeBestMusicPartsOnEngine,
+  applyUpdateOnEngine,
   cancelMulticamJobOnEngine,
   checkEngineHealth,
   checkUpdateOnEngine,
@@ -112,6 +114,7 @@ import {
   type StemOutput,
 } from "./src/services/engineClient";
 import {
+  cleanupAutoEditOriginalsOnEngine,
   downloadOnlineAssetOnEngine,
   fixAutoEditRotationOnEngine,
   getAudioWaveformOnEngine,
@@ -123,6 +126,7 @@ import {
   searchOnlineOverlaysOnEngine,
   startAutoEditOnEngine,
   type AutoEditJob,
+  type AutoEditMode,
   type OnlineAudioItem,
   type OnlineAudioKind,
   type OnlineOverlayItem,
@@ -218,12 +222,14 @@ let lastBestPartTimelineOffsetSec = 0;
 let lastMulticamScan: MulticamScanResult | null = null;
 let mcSourceMode: "files" | "timeline" | "widezoom" = "files";
 let mcSubTab: "cams" | "audios" = "cams";
+const MAX_MC_CAMERAS = 50;
 let mcCameraCount = 3;
-const mcCameraFiles: string[][] = [[], [], [], [], [], []];
+const mcCameraFiles: string[][] = Array.from({ length: MAX_MC_CAMERAS }, () => []);
 let mcExternalAudioFiles: string[] = [];
 let mcUseAudioAsMaster = true;
 let mcDestination: "new-sequence" | "active-timeline" = "new-sequence";
 let mcSeparateTracks = true;
+let mcIsolateUnsyncedLayer = true;
 let mcSyncActiveJobId: string | null = null;
 let mcSyncAbortFlag = false;
 let mcSyncAnimFrameId: number | null = null;
@@ -723,6 +729,8 @@ let autoEditPlacementMode: "after" | "playhead" = "after";
 let autoEditAutoRotate = true;
 let autoEditAutoSfx = true;
 let autoEditIncludeOrigAudio = false;
+let autoEditEditMode: AutoEditMode = "highlights";
+let autoEditDeleteOriginals = false;
 let autoEditGapMode: "auto" | "fixed" = "auto";
 let autoEditGapSeconds = 0.28;
 let lastAutoEditJob: AutoEditJob | null = null;
@@ -796,6 +804,47 @@ function setStemsProgress(visible: boolean, pct = 0, stage = ""): void {
   setGlobalLoader(visible, stage || "Separando faixas com IA...", pct);
 }
 
+const TAB_GROUP_MAP: Record<string, { grpId: string; subId: string }> = {
+  "tab-btn-autoedit": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+  "tab-btn-speedstudio": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+  "tab-btn-rotate": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+  "tab-btn-multicam": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+  "tab-btn-stems": { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
+  "tab-btn-bpm": { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
+  "tab-btn-sfx": { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
+  "tab-btn-fx": { grpId: "nav-grp-video", subId: "nav-sub-video" },
+  "tab-btn-transitions": { grpId: "nav-grp-video", subId: "nav-sub-video" },
+  "tab-btn-overlays": { grpId: "nav-grp-video", subId: "nav-sub-video" },
+  "tab-btn-presets": { grpId: "nav-grp-video", subId: "nav-sub-video" },
+  "tab-btn-luts": { grpId: "nav-grp-video", subId: "nav-sub-video" },
+  "tab-btn-downloads": { grpId: "nav-grp-media", subId: "nav-sub-media" },
+};
+
+const lastTabByGroup: Record<string, string> = {
+  "nav-grp-edit": "tab-btn-autoedit",
+  "nav-grp-audio": "tab-btn-stems",
+  "nav-grp-video": "tab-btn-fx",
+  "nav-grp-media": "tab-btn-downloads",
+};
+
+function syncWorkspaceNav(targetBtnId: string): void {
+  const meta = TAB_GROUP_MAP[targetBtnId];
+  if (!meta) return;
+  lastTabByGroup[meta.grpId] = targetBtnId;
+  const groups = [
+    { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+    { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
+    { grpId: "nav-grp-video", subId: "nav-sub-video" },
+    { grpId: "nav-grp-media", subId: "nav-sub-media" },
+  ];
+  for (const g of groups) {
+    const grpEl = document.getElementById(g.grpId);
+    const subEl = document.getElementById(g.subId);
+    if (grpEl) grpEl.classList.toggle("active", g.grpId === meta.grpId);
+    if (subEl) subEl.classList.toggle("active", g.subId === meta.subId);
+  }
+}
+
 function switchTab(targetBtnId: string): void {
   const tabs: Array<{ btnId: string; panelId: string }> = [
     { btnId: "tab-btn-autoedit", panelId: "tab-autoedit" },
@@ -816,6 +865,7 @@ function switchTab(targetBtnId: string): void {
     $(tab.btnId).classList.toggle("active", tab.btnId === targetBtnId);
     $(tab.panelId).classList.toggle("active", tab.btnId === targetBtnId);
   }
+  syncWorkspaceNav(targetBtnId);
   if (targetBtnId === "tab-btn-speedstudio") {
     onSpeedStudioTabActivated({ logMsg, setGlobalLoader });
   }
@@ -1296,7 +1346,7 @@ function renderEqGraph(): void {
     const db = eq[k];
     const lbl = $(`val-${k}`);
     lbl.textContent = `${db > 0 ? "+" : ""}${db}dB`;
-    lbl.style.color = db > 0 ? "#22d3ee" : db < 0 ? "#fb7185" : "#8e96b3";
+    lbl.style.color = db > 0 ? "#FBBF24" : db < 0 ? "#fb7185" : "#9CA3AF";
   }
 
   const curvePts = sampleCatmullRom(xs, ys, 8);
@@ -1317,23 +1367,23 @@ function renderEqGraph(): void {
     .map((x, i) => {
       const db = eq[BAND_KEYS[i]];
       const isDragging = activeDragBandIdx === i;
-      const color = db < 0 ? "#fb7185" : "#22d3ee";
+      const color = db < 0 ? "#fb7185" : "#F59E0B";
       const rOuter = isDragging ? 9.5 : 7.5;
       const rCore = isDragging ? 5.8 : 4.8;
-      return `<circle cx="${x}" cy="${ys[i]}" r="${rOuter}" fill="${color}" fill-opacity="${isDragging ? 0.34 : 0.2}"/><circle cx="${x}" cy="${ys[i]}" r="${rCore}" fill="${color}"/><circle cx="${x}" cy="${ys[i]}" r="2" fill="#07070c"/>`;
+      return `<circle cx="${x}" cy="${ys[i]}" r="${rOuter}" fill="${color}" fill-opacity="${isDragging ? 0.34 : 0.2}"/><circle cx="${x}" cy="${ys[i]}" r="${rCore}" fill="${color}"/><circle cx="${x}" cy="${ys[i]}" r="2" fill="#111215"/>`;
     })
     .join("");
 
   wrap.innerHTML = `
     <svg viewBox="0 0 ${EQ_SVG_W} ${EQ_SVG_H}" width="100%" height="100%" preserveAspectRatio="none">
       ${vGuidesSvg}
-      <rect x="0" y="16" width="${EQ_SVG_W}" height="1" fill="#18182a"/>
-      <rect x="0" y="46" width="${EQ_SVG_W}" height="1" fill="#161626"/>
-      <rect x="0" y="${EQ_MID_Y}" width="${EQ_SVG_W}" height="1.2" fill="#2e2e4c"/>
-      <rect x="0" y="106" width="${EQ_SVG_W}" height="1" fill="#161626"/>
-      <rect x="0" y="136" width="${EQ_SVG_W}" height="1" fill="#18182a"/>
-      <polygon points="${areaPts}" fill="#22d3ee" fill-opacity="0.18"/>
-      <polygon points="${ribbonPts}" fill="#22d3ee"/>
+      <rect x="0" y="16" width="${EQ_SVG_W}" height="1" fill="#1C1F26"/>
+      <rect x="0" y="46" width="${EQ_SVG_W}" height="1" fill="#191C22"/>
+      <rect x="0" y="${EQ_MID_Y}" width="${EQ_SVG_W}" height="1.2" fill="#333846"/>
+      <rect x="0" y="106" width="${EQ_SVG_W}" height="1" fill="#191C22"/>
+      <rect x="0" y="136" width="${EQ_SVG_W}" height="1" fill="#1C1F26"/>
+      <polygon points="${areaPts}" fill="#F59E0B" fill-opacity="0.16"/>
+      <polygon points="${ribbonPts}" fill="#F59E0B"/>
       ${dotsSvg}
     </svg>
   `;
@@ -3387,13 +3437,14 @@ function renderMulticamSyncResults(results: MulticamSyncedClip[]): void {
     const card = document.createElement("div");
     card.className = "stem-card";
     const deltaSign = r.deltaSeconds > 0 ? "+" : "";
-    const statusColor = r.matched ? "#10b981" : "#f59e0b";
+    const badgeClass = r.matched ? "badge-sync-ok" : "badge-sync-warn";
+    const badgeText = r.matched ? `${r.confidence}% • OK` : "Separado • NÃO SINCRONIZADO";
     card.innerHTML = `
       <div class="stem-info">
         <span class="stem-title">A${r.trackIndex + 1}: ${r.name}</span>
         <span class="stem-file">${r.note} (${deltaSign}${r.deltaSeconds.toFixed(2)}s)</span>
       </div>
-      <span class="badge" style="color:${statusColor};">${r.confidence}%</span>
+      <span class="${badgeClass}">${badgeText}</span>
     `;
     list.appendChild(card);
   }
@@ -3962,9 +4013,24 @@ function extractPickedPaths(picked: unknown): string[] {
   return paths;
 }
 
+function setMcCameraCount(nextCount: number): void {
+  const clamped = Math.max(2, Math.min(MAX_MC_CAMERAS, Math.round(nextCount || 3)));
+  mcCameraCount = clamped;
+  while (mcCameraFiles.length < MAX_MC_CAMERAS) mcCameraFiles.push([]);
+  document.querySelectorAll(".mc-count-pill").forEach((p) => {
+    p.classList.toggle("active", Number(p.getAttribute("data-cams") || "0") === clamped);
+  });
+  const inp = document.getElementById("mc-cam-count-input") as HTMLInputElement | null;
+  if (inp) inp.value = String(clamped);
+  renderMulticamFilesUi();
+}
+
 function renderMulticamFilesUi(): void {
   let totalVideos = 0;
-  for (let i = 0; i < mcCameraCount; i++) totalVideos += mcCameraFiles[i].length;
+  for (let i = 0; i < mcCameraCount; i++) {
+    if (!mcCameraFiles[i]) mcCameraFiles[i] = [];
+    totalVideos += mcCameraFiles[i].length;
+  }
   const totalAudios = mcExternalAudioFiles.length;
   $("mc-summary-badge").textContent = `${mcCameraCount} CÂM • ${totalVideos + totalAudios} ARQ`;
 
@@ -4210,7 +4276,7 @@ function setMulticamSyncModalState(opts: {
 
   card.classList.remove("success", "warn");
   if (opts.status === "loading") {
-    card.style.borderColor = "#22d3ee";
+    card.style.borderColor = "#F59E0B";
     svgLoading.style.display = "flex";
     icoOk.style.display = "none";
     icoErr.style.display = "none";
@@ -4517,6 +4583,8 @@ async function runMulticamFilesSync(): Promise<void> {
       files: diskEntries,
       syncedResults: syncRes.results,
       separateTracks: mcSeparateTracks,
+      isolateUnsynced: true,
+      markUnsyncedLayer: mcIsolateUnsyncedLayer,
     });
 
     // Display results in Tab 5 files results container
@@ -4530,13 +4598,14 @@ async function runMulticamFilesSync(): Promise<void> {
         r.trackIndex >= mcCameraCount
           ? `Áudio Mesa (A${trackNum})`
           : `Câm ${r.trackIndex + 1} (V${trackNum}/A${trackNum})`;
-      const statusColor = r.matched ? "#10b981" : "#f59e0b";
+      const badgeClass = r.matched ? "badge-sync-ok" : "badge-sync-warn";
+      const badgeText = r.matched ? `${r.confidence}% • OK` : "Separado • NÃO SINCRONIZADO";
       row.innerHTML = `
         <div class="stem-info">
           <span class="stem-title">${trackName}: ${r.name}</span>
           <span class="stem-file">${r.note} • entra em ${formatTime(r.newStartSeconds)}</span>
         </div>
-        <span class="badge" style="color:${statusColor};">${r.confidence}%</span>
+        <span class="${badgeClass}">${badgeText}</span>
       `;
       resList.appendChild(row);
     }
@@ -4561,13 +4630,21 @@ async function runMulticamFilesSync(): Promise<void> {
         };
       }),
       statsText: `${placed.placedCount} clipe(s) • Referência: ${refLabel}${
-        mcSeparateTracks ? " • Faixas separadas com espaço" : ""
+        mcSeparateTracks ? " • Faixas separadas" : ""
+      }${
+        placed.unsyncedCount > 0
+          ? ` • ${placed.unsyncedCount} separado(s)${
+              placed.unsyncedLayerPlaced ? ' com camada "NÃO SINCRONIZADO"' : ""
+            }`
+          : ""
       }`,
       closeLabel: "OK, Concluir",
     });
 
     logMsg(
-      `Multicam pronto! ${placed.placedCount} clipe(s) sincronizado(s) (${destMsg}).`,
+      `Multicam pronto! ${placed.placedCount} clipe(s) na timeline (${destMsg})${
+        placed.unsyncedCount > 0 ? ` • ${placed.unsyncedCount} separado(s) como NÃO SINCRONIZADO` : ""
+      }.`,
       "ok"
     );
   } catch (err) {
@@ -4660,6 +4737,8 @@ async function runMulticamSync(): Promise<void> {
 
     const moved = await applyMulticamSyncToTimeline(lastMulticamScan, syncRes.results, {
       separateTracks: mcSeparateTracks,
+      isolateUnsynced: true,
+      markUnsyncedLayer: mcIsolateUnsyncedLayer,
     });
     renderMulticamSyncResults(syncRes.results);
 
@@ -4673,18 +4752,28 @@ async function runMulticamSync(): Promise<void> {
         return {
           trackBadge: `V${r.trackIndex * step + 1}/A${r.trackIndex * step + 1}`,
           name: r.name,
-          statusText: `${r.confidence}% (${sign}${r.deltaSeconds.toFixed(2)}s)`,
+          statusText: r.matched
+            ? `${r.confidence}% (${sign}${r.deltaSeconds.toFixed(2)}s)`
+            : "Separado (NÃO SINCRONIZADO)",
           statusColor: r.matched ? "#34d399" : "#fbbf24",
         };
       }),
       statsText: `${moved.movedAudioCount} áudios e ${moved.movedVideoCount} vídeos alinhados${
-        moved.separatedTracks ? " • Faixas separadas com espaço" : ""
+        moved.separatedTracks ? " • Faixas separadas" : ""
+      }${
+        moved.unsyncedCount > 0
+          ? ` • ${moved.unsyncedCount} separado(s)${
+              moved.unsyncedLayerPlaced ? ' com camada "NÃO SINCRONIZADO"' : ""
+            }`
+          : ""
       }`,
       closeLabel: "OK, Concluir",
     });
 
     logMsg(
-      `Multicam concluído! ${syncRes.syncedCount} clipe(s) alinhado(s) (${moved.movedAudioCount} áudios, ${moved.movedVideoCount} vídeos movidos).`,
+      `Multicam concluído! ${syncRes.syncedCount} sincronizado(s)${
+        moved.unsyncedCount > 0 ? ` • ${moved.unsyncedCount} separado(s) como NÃO SINCRONIZADO` : ""
+      }.`,
       "ok"
     );
     lastMulticamScan = null; // Force fresh scan positions on next run
@@ -4751,6 +4840,16 @@ async function refreshPremiereContext(): Promise<void> {
 }
 
 function setupTabs(): void {
+  const groupIds = ["nav-grp-edit", "nav-grp-audio", "nav-grp-video", "nav-grp-media"];
+  for (const gid of groupIds) {
+    const grpEl = document.getElementById(gid);
+    if (grpEl) {
+      grpEl.addEventListener("click", () => {
+        const target = lastTabByGroup[gid];
+        if (target) switchTab(target);
+      });
+    }
+  }
   const ids = [
     "tab-btn-autoedit",
     "tab-btn-stems",
@@ -5841,11 +5940,21 @@ function setupControls(): void {
 
   document.querySelectorAll(".mc-count-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
-      mcCameraCount = Number(pill.getAttribute("data-cams") || "3");
-      document.querySelectorAll(".mc-count-pill").forEach((p) => p.classList.remove("active"));
-      pill.classList.add("active");
-      renderMulticamFilesUi();
+      setMcCameraCount(Number(pill.getAttribute("data-cams") || "3"));
     });
+  });
+
+  $("btn-mc-cams-minus").addEventListener("click", () => {
+    setMcCameraCount(mcCameraCount - 1);
+  });
+
+  $("btn-mc-cams-plus").addEventListener("click", () => {
+    setMcCameraCount(mcCameraCount + 1);
+  });
+
+  const mcCountInput = $("mc-cam-count-input") as HTMLInputElement;
+  mcCountInput.addEventListener("change", () => {
+    setMcCameraCount(Number(mcCountInput.value || "3"));
   });
 
   $("btn-mc-pick-audios").addEventListener("click", async () => {
@@ -5892,6 +6001,15 @@ function setupControls(): void {
 
   bindToggle("toggle-mc-separate-files", "switch-mc-separate-files", mcSeparateTracks, syncSeparateSwitches);
   bindToggle("toggle-mc-separate-tl", "switch-mc-separate-tl", mcSeparateTracks, syncSeparateSwitches);
+
+  const syncUnsyncedSwitches = (val: boolean) => {
+    mcIsolateUnsyncedLayer = val;
+    $("switch-mc-unsynced-files").classList.toggle("on", val);
+    $("switch-mc-unsynced-tl").classList.toggle("on", val);
+  };
+
+  bindToggle("toggle-mc-unsynced-files", "switch-mc-unsynced-files", mcIsolateUnsyncedLayer, syncUnsyncedSwitches);
+  bindToggle("toggle-mc-unsynced-tl", "switch-mc-unsynced-tl", mcIsolateUnsyncedLayer, syncUnsyncedSwitches);
 
   $("btn-mc-sync-cancel").addEventListener("click", async () => {
     mcSyncAbortFlag = true;
@@ -6912,6 +7030,18 @@ function setupControls(): void {
     $("ae-pos-after").classList.remove("selected");
   });
 
+  $("ae-mode-highlights").addEventListener("click", () => {
+    autoEditEditMode = "highlights";
+    $("ae-mode-highlights").classList.add("selected");
+    $("ae-mode-complete").classList.remove("selected");
+  });
+
+  $("ae-mode-complete").addEventListener("click", () => {
+    autoEditEditMode = "complete";
+    $("ae-mode-complete").classList.add("selected");
+    $("ae-mode-highlights").classList.remove("selected");
+  });
+
   $("toggle-ae-rotate").addEventListener("click", () => {
     autoEditAutoRotate = !autoEditAutoRotate;
     $("switch-ae-rotate").classList.toggle("on", autoEditAutoRotate);
@@ -6925,6 +7055,11 @@ function setupControls(): void {
   $("toggle-ae-orig-audio").addEventListener("click", () => {
     autoEditIncludeOrigAudio = !autoEditIncludeOrigAudio;
     $("switch-ae-orig-audio").classList.toggle("on", autoEditIncludeOrigAudio);
+  });
+
+  $("toggle-ae-delete-originals").addEventListener("click", () => {
+    autoEditDeleteOriginals = !autoEditDeleteOriginals;
+    $("switch-ae-delete-originals").classList.toggle("on", autoEditDeleteOriginals);
   });
 
   $("btn-run-autoedit").addEventListener("click", () => {
@@ -7322,6 +7457,7 @@ async function runAutoEditPipeline(): Promise<void> {
       sequenceHeight: sel.sequenceHeight,
       autoRotate: autoEditAutoRotate,
       autoSfx: autoEditAutoSfx,
+      editMode: autoEditEditMode,
       beatMarkersSeconds: beatOffsets.length > 0 ? beatOffsets : undefined,
       gapSeconds: autoEditGapSeconds,
       gapMode: autoEditGapMode,
@@ -7338,6 +7474,28 @@ async function runAutoEditPipeline(): Promise<void> {
       includeCameraAudio: autoEditIncludeOrigAudio,
     });
 
+    let deletedOriginalsCount = 0;
+    if (autoEditDeleteOriginals) {
+      setAutoEditProgress(true, 99, "Removendo clipes originais após decupagem...");
+      if (autoEditSourceMode === "timeline" && sel.sourceTimelineItems?.length) {
+        deletedOriginalsCount = await removeOriginalAutoEditClipsFromTimeline(sel.sourceTimelineItems);
+      } else if (autoEditSourceMode === "external") {
+        const activePlacedPaths = new Set(job.cuts.map((c) => c.mediaPathToPlace.toLowerCase()));
+        const safeDiskToTrash = sel.clips
+          .map((c) => c.mediaPath)
+          .filter((p) => !activePlacedPaths.has(p.toLowerCase()));
+        if (safeDiskToTrash.length > 0) {
+          const cleanRes = await cleanupAutoEditOriginalsOnEngine(safeDiskToTrash).catch(() => ({
+            ok: false,
+            removedCount: 0,
+          }));
+          deletedOriginalsCount = cleanRes.removedCount;
+        }
+        autoEditExternalFiles = [];
+        renderAutoEditExternalFiles();
+      }
+    }
+
     lastAutoEditJob = job;
     lastAutoEditStartSeconds = startSeconds;
     lastAutoEditVideoTrackIdx = destVideoTrackIdx;
@@ -7353,14 +7511,24 @@ async function runAutoEditPipeline(): Promise<void> {
         : job.gapSeconds === 0
           ? "Colado (0s)"
           : `${job.gapSeconds}s entre takes`;
+    const cutModeDesc = autoEditEditMode === "complete" ? "Decupagem Completa" : "Melhores Cortes";
+    const cleanedInfo =
+      job.filteredBadSeconds && job.filteredBadSeconds > 0
+        ? ` • ${job.filteredBadSeconds.toFixed(1)}s tremidos/baixos filtrados`
+        : "";
+    const delInfo =
+      autoEditDeleteOriginals && deletedOriginalsCount > 0
+        ? ` • ${deletedOriginalsCount} bruto(s) removido(s)`
+        : "";
+
     $("ae-done-body").innerHTML =
-      `Decupagem inserida com sucesso na track <b>V${timelineRes.videoTrackNumber}</b> (espaçamento: <b>${escapeHtml(modeDesc)}</b>).`;
+      `Decupagem concluída com sucesso (<b>${escapeHtml(cutModeDesc)}</b>) na track <b>V${timelineRes.videoTrackNumber}</b> (espaçamento: <b>${escapeHtml(modeDesc)}</b>).`;
     $("ae-done-stats").textContent =
-      `${timelineRes.placedCuts} cortes (${job.totalDurationSeconds.toFixed(1)}s) • ${job.rotatedCount} rotacionados • ${timelineRes.placedSfx} SFX (A${timelineRes.sfxTrackNumber})`;
+      `${timelineRes.placedCuts} cortes (${job.totalDurationSeconds.toFixed(1)}s) • ${job.rotatedCount} rotacionados • ${timelineRes.placedSfx} SFX (A${timelineRes.sfxTrackNumber})${cleanedInfo}${delInfo}`;
     $("autoedit-done-modal").classList.add("open");
 
     logMsg(
-      `Auto Edit concluído em V${timelineRes.videoTrackNumber}: ${timelineRes.placedCuts} corte(s) (${job.totalDurationSeconds.toFixed(1)}s), ${job.rotatedCount} rotacionado(s) e ${timelineRes.placedSfx} SFX em A${timelineRes.sfxTrackNumber}!`,
+      `Auto Edit (${cutModeDesc}) concluído em V${timelineRes.videoTrackNumber}: ${timelineRes.placedCuts} corte(s) (${job.totalDurationSeconds.toFixed(1)}s), ${job.rotatedCount} rotacionado(s), ${timelineRes.placedSfx} SFX${cleanedInfo}${delInfo}!`,
       "ok"
     );
   } catch (err) {
@@ -7489,9 +7657,9 @@ async function runSilentUpdateCheck(openModal = false): Promise<void> {
       }
     } else {
       lbl.textContent = `v${info.currentVersion}`;
-      btn.style.borderColor = "#22d3ee";
-      btn.style.backgroundColor = "#082436";
-      btn.style.color = "#a5f3fc";
+      btn.style.borderColor = "#333846";
+      btn.style.backgroundColor = "#1C1F26";
+      btn.style.color = "#D1D5DB";
       titleEl.textContent = "DropCut Atualizado!";
       notesEl.textContent = `Você já está na última versão (v${info.currentVersion}).${info.notes ? ` Novidades: ${info.notes}` : ""}`;
       dlBtn.style.display = "none";
@@ -7564,13 +7732,17 @@ function setupBetaModals(): void {
   $("btn-update-download").addEventListener("click", async () => {
     const statusEl = $("update-modal-status");
     try {
-      setGlobalLoader(true, "Baixando atualização do DropCut para Downloads...", 50);
+      setGlobalLoader(true, "Baixando e aplicando atualização automática do DropCut...", 50);
       const res = await downloadUpdateOnEngine(latestUpdateUrl);
+      setGlobalLoader(true, `Instalando DropCut v${res.version} (sem desinstalar)...`, 85);
+      const applied = await applyUpdateOnEngine(res.savedPath);
       setGlobalLoader(false);
       statusEl.style.display = "block";
       statusEl.style.color = "#34d399";
-      statusEl.textContent = `✓ Baixado (${(res.bytes / 1048576).toFixed(1)} MB) em: ${res.savedPath}. Feche o Premiere e execute o instalador!`;
-      logMsg(`Atualização v${res.version} baixada em ${res.savedPath}`, "ok");
+      statusEl.textContent = applied.launched
+        ? `✓ v${res.version} (${(res.bytes / 1048576).toFixed(1)} MB) baixada! ${applied.message}`
+        : `✓ Baixado (${(res.bytes / 1048576).toFixed(1)} MB) em: ${res.savedPath}. Execute o instalador para atualizar sem perder sua licença!`;
+      logMsg(`Atualização v${res.version}: ${applied.message}`, "ok");
     } catch (err) {
       setGlobalLoader(false);
       statusEl.style.display = "block";
@@ -7704,7 +7876,7 @@ window.addEventListener("load", () => {
 
   setInterval(() => {
     void refreshPremiereContext();
-  }, 4000);
+  }, 1200);
 
   setInterval(() => {
     if (!isBusy) {
@@ -7746,5 +7918,5 @@ window.addEventListener("load", () => {
     }
   }, 110);
 
-  logMsg("DropCut v0.3 pronto para edição.", "ok");
+  logMsg("DropCut v1.0 pronto para edição.", "ok");
 });

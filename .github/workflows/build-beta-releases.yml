@@ -1,15 +1,26 @@
 name: Build DropCut Beta (.dmg / .exe)
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
     inputs:
       target:
         description: "Qual instalador gerar"
         type: choice
-        default: "macos-only"
+        default: "both"
         options:
-          - macos-only
           - both
+          - macos-only
+      release_tag:
+        description: "Tag da Release no GitHub (ex: v1.1.0)"
+        required: false
+        default: "v1.1.0"
+      publish_release:
+        description: "Publicar instaladores direto na GitHub Release?"
+        type: boolean
+        default: true
       beta_api_url:
         description: "URL do Cloudflare Worker (opcional — ja vem configurada em engine/beta-config.json)"
         required: false
@@ -38,16 +49,13 @@ jobs:
           path: releases/DropCut-Beta-Mac.dmg
 
   build-windows:
-    if: ${{ inputs.target == 'both' }}
+    if: ${{ inputs.target == 'both' || github.event_name != 'workflow_dispatch' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - name: Configure Beta API URL (if provided)
         if: ${{ inputs.beta_api_url != '' }}
         shell: pwsh
@@ -66,3 +74,25 @@ jobs:
         with:
           name: DropCut-Beta-Win64
           path: releases/DropCut-Beta-Setup-Win64.exe
+
+  publish-release:
+    if: ${{ inputs.publish_release == true }}
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+      - name: Publish GitHub Release v1.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'v1.1.0' }}
+        run: |
+          mkdir -p upload-assets
+          find dist-artifacts -type f \( -name "*.dmg" -o -name "*.exe" \) -exec cp {} upload-assets/ \;
+          ls -lh upload-assets
+          gh release delete "$TAG" -y || true
+          gh release create "$TAG" upload-assets/* \
+            --title "DropCut Beta $TAG" \
+            --notes "DropCut $TAG: Auto Edit anti-tremor/câmera baixa + Decupagem Completa, Multicam até 50 câmeras HQ 12kHz e Atualização 1-Clique." \
+            --latest

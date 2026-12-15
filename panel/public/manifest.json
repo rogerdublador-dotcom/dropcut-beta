@@ -29,12 +29,12 @@
         "height": 2000
       },
       "preferredDockedSize": {
-        "width": 360,
-        "height": 680
+        "width": 680,
+        "height": 880
       },
       "preferredFloatingSize": {
-        "width": 400,
-        "height": 720
+        "width": 695,
+        "height": 920
       },
       "label": {
         "default": "DropCut"

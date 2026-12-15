@@ -695,11 +695,12 @@ export async function extractLutReferenceFrameOnEngine(
 
 export async function requestAdjustmentTemplateOnEngine(
   width: number,
-  height: number
+  height: number,
+  layerName?: string
 ): Promise<{ prprojPath: string; sequenceGuid: string }> {
   return postJson<{ prprojPath: string; sequenceGuid: string }>(
     "/premiere/adjustment-template",
-    { width, height }
+    { width, height, layerName }
   );
 }
 
@@ -815,12 +816,17 @@ export interface AutoEditPlannedSfx {
   reason: string;
 }
 
+export type AutoEditMode = "highlights" | "complete";
+
 export interface AutoEditJob {
   id: string;
   status: "queued" | "processing" | "done" | "error";
   progress: number;
   stage: string;
   rotatedCount: number;
+  editMode?: AutoEditMode;
+  discardedTakesCount?: number;
+  filteredBadSeconds?: number;
   cuts: AutoEditPlannedCut[];
   sfxCues: AutoEditPlannedSfx[];
   totalDurationSeconds: number;
@@ -836,12 +842,19 @@ export async function startAutoEditOnEngine(params: {
   sequenceHeight: number;
   autoRotate: boolean;
   autoSfx: boolean;
+  editMode?: AutoEditMode;
   beatMarkersSeconds?: number[];
   gapSeconds?: number;
   gapMode?: "auto" | "fixed";
 }): Promise<string> {
   const res = await postJson<{ jobId: string }>("/auto-edit/start", params);
   return res.jobId;
+}
+
+export async function cleanupAutoEditOriginalsOnEngine(
+  paths: string[]
+): Promise<{ ok: boolean; removedCount: number }> {
+  return postJson<{ ok: boolean; removedCount: number }>("/auto-edit/cleanup-originals", { paths });
 }
 
 export async function getAutoEditStatusOnEngine(jobId: string): Promise<AutoEditJob> {
@@ -1012,5 +1025,16 @@ export async function downloadUpdateOnEngine(url?: string): Promise<{
   return postJson<{ ok: boolean; savedPath: string; bytes: number; version: string }>(
     "/api/v1/beta/download-update",
     { url }
+  );
+}
+
+export async function applyUpdateOnEngine(savedPath: string): Promise<{
+  ok: boolean;
+  launched: boolean;
+  message: string;
+}> {
+  return postJson<{ ok: boolean; launched: boolean; message: string }>(
+    "/api/v1/beta/apply-update",
+    { savedPath }
   );
 }

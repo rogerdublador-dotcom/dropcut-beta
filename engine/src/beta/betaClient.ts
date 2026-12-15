@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-export const CURRENT_PLUGIN_VERSION = "1.0.1";
+export const CURRENT_PLUGIN_VERSION = "1.1.0";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
@@ -103,6 +103,12 @@ function readOsHardwareUuid(): string {
 function getMachineId(): string {
   if (cachedHardwareId) return cachedHardwareId;
   const hwUuid = readOsHardwareUuid();
+  if (hwUuid) {
+    // Stable OS hardware UUID only: toggling Wi-Fi/Ethernet/VPN must never invalidate login
+    const raw = `${hwUuid}|${os.platform()}|${os.arch()}`;
+    cachedHardwareId = createHash("sha256").update(raw).digest("hex").slice(0, 32);
+    return cachedHardwareId;
+  }
   const ifaces = os.networkInterfaces();
   const macs: string[] = [];
   for (const list of Object.values(ifaces)) {
@@ -113,7 +119,7 @@ function getMachineId(): string {
     }
   }
   macs.sort();
-  const raw = `${hwUuid}|${os.platform()}|${os.arch()}|${os.hostname()}|${macs[0] || "nomac"}`;
+  const raw = `fallback|${os.platform()}|${os.arch()}|${os.hostname()}|${macs[0] || "nomac"}`;
   cachedHardwareId = createHash("sha256").update(raw).digest("hex").slice(0, 32);
   return cachedHardwareId;
 }
@@ -654,15 +660,60 @@ export async function downloadPluginUpdate(customUrl?: string): Promise<{
   await pipeline(Readable.fromWeb(resp.body as unknown as import("node:stream/web").ReadableStream), createWriteStream(outPath));
   const bytes = (await stat(outPath)).size;
 
-  try {
-    if (process.platform === "win32") {
-      spawn("explorer.exe", [`/select,${outPath}`], { detached: true, stdio: "ignore" }).unref();
-    } else if (process.platform === "darwin") {
-      spawn("open", ["-R", outPath], { detached: true, stdio: "ignore" }).unref();
-    }
-  } catch {
-    // ignore shell reveal errors
+  return { ok: true, savedPath: outPath, bytes, version: info.latestVersion };
+}
+
+/**
+ * Launches a silent, in-place upgrade from the downloaded installer without
+ * requiring the user to uninstall or click through the setup wizard manually.
+ */
+export async function applyDownloadedUpdate(savedPath: string): Promise<{
+  ok: boolean;
+  launched: boolean;
+  message: string;
+}> {
+  const installerPath = (savedPath || "").trim();
+  if (!installerPath || !existsSync(installerPath)) {
+    throw new Error("Arquivo de atualização não encontrado em Downloads.");
   }
 
-  return { ok: true, savedPath: outPath, bytes, version: info.latestVersion };
+  if (process.platform === "win32" && /\.exe$/i.test(installerPath)) {
+    // Launch installer with --silent-update; it waits 1.5s, swaps engine & Premiere UXP files preserving license, and restarts engine
+    spawn(installerPath, ["--silent-update"], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: false,
+    }).unref();
+    return {
+      ok: true,
+      launched: true,
+      message: "Atualizador automático iniciado! Aguarde ~5 segundos e reabra o painel DropCut no Premiere.",
+    };
+  }
+
+  if (process.platform === "darwin" && /\.dmg$/i.test(installerPath)) {
+    const escapedDmg = installerPath.replace(/'/g, "'\\''");
+    const cmd = `sleep 1; MNT=$(mktemp -d /tmp/dropcut_upd.XXXX); hdiutil attach '${escapedDmg}' -nobrowse -mountpoint "$MNT" >/dev/null 2>&1 && bash "$MNT/Install DropCut Beta.app/Contents/Resources/install.sh" --silent-update; hdiutil detach "$MNT" >/dev/null 2>&1 || true; rmdir "$MNT" >/dev/null 2>&1 || true`;
+    spawn("/bin/bash", ["-c", cmd], {
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+    return {
+      ok: true,
+      launched: true,
+      message: "Atualização automática do Mac iniciada em segundo plano! Aguarde ~6 segundos e reabra o painel no Premiere.",
+    };
+  }
+
+  if (process.platform === "win32") {
+    spawn("explorer.exe", [`/select,${installerPath}`], { detached: true, stdio: "ignore" }).unref();
+  } else if (process.platform === "darwin") {
+    spawn("open", ["-R", installerPath], { detached: true, stdio: "ignore" }).unref();
+  }
+
+  return {
+    ok: true,
+    launched: false,
+    message: `Instalador salvo em: ${installerPath}`,
+  };
 }

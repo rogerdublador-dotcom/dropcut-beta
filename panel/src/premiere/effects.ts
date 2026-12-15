@@ -744,8 +744,11 @@ const LUMETRI_GRADES_BY_LUT_ID: Record<string, LumetriNumericGrade> = {
 
 async function findAdjustmentLayerProjectItem(
   project: Project,
-  sequence: Sequence
+  sequence: Sequence,
+  preferredName?: string
 ): Promise<import("@adobe/premierepro").ProjectItem | null> {
+  const prefNorm = (preferredName || "").trim().toLowerCase();
+
   // 1. Scan sequence video tracks first (reliable VideoClipTrackItem.isAdjustmentLayer API)
   const vCount = await sequence.getVideoTrackCount();
   for (let ti = 0; ti < vCount; ti++) {
@@ -754,7 +757,10 @@ async function findAdjustmentLayerProjectItem(
     for (const item of items) {
       try {
         if (await item.isAdjustmentLayer()) {
-          return await item.getProjectItem();
+          const pi = await item.getProjectItem();
+          if (!prefNorm || (pi?.name || "").trim().toLowerCase() === prefNorm) {
+            return pi;
+          }
         }
       } catch {
         // Ignore
@@ -765,6 +771,7 @@ async function findAdjustmentLayerProjectItem(
   // 2. Scan Project Bins breadth-first
   const root = await project.getRootItem();
   const queue: import("@adobe/premierepro").ProjectItem[] = [...(await root.getItems())];
+  let genericFallback: import("@adobe/premierepro").ProjectItem | null = null;
   while (queue.length > 0) {
     const item = queue.shift()!;
     const folder = ppro.FolderItem.cast(item);
@@ -774,31 +781,37 @@ async function findAdjustmentLayerProjectItem(
     }
     const clipProj = ppro.ClipProjectItem.cast(item);
     if (clipProj) {
+      const nm = (item.name || "").trim().toLowerCase();
+      if (prefNorm && nm === prefNorm) {
+        return item;
+      }
       try {
         const maybeAdj = clipProj as unknown as { isAdjustmentLayer?: () => Promise<boolean> };
-        if (typeof maybeAdj.isAdjustmentLayer === "function") {
-          if (await maybeAdj.isAdjustmentLayer()) return item;
+        if (typeof maybeAdj.isAdjustmentLayer === "function" && (await maybeAdj.isAdjustmentLayer())) {
+          if (!prefNorm) return item;
+          if (!genericFallback) genericFallback = item;
         }
       } catch {
         // Ignore
       }
-      const nm = (item.name || "").toLowerCase();
       if (
         nm.includes("adjustment layer") ||
         nm.includes("camada de ajuste") ||
         nm.includes("camada de")
       ) {
-        return item;
+        if (!prefNorm) return item;
+        if (!genericFallback) genericFallback = item;
       }
     }
   }
 
-  return null;
+  return prefNorm ? null : genericFallback;
 }
 
 async function autoImportAdjustmentLayerProjectItem(
   project: Project,
-  sequence: Sequence
+  sequence: Sequence,
+  layerName?: string
 ): Promise<import("@adobe/premierepro").ProjectItem | null> {
   let width = 1920;
   let height = 1080;
@@ -812,7 +825,7 @@ async function autoImportAdjustmentLayerProjectItem(
     // Fallback 1920x1080
   }
 
-  const tpl = await requestAdjustmentTemplateOnEngine(width, height);
+  const tpl = await requestAdjustmentTemplateOnEngine(width, height, layerName);
   const beforeSeqs = await project.getSequences();
   const beforeGuids = new Set(beforeSeqs.map((s) => s.guid.toString()));
 
@@ -992,16 +1005,21 @@ async function applyLumetriComponentToClip(params: {
   return { appliedParamsCount, lutPathAccepted };
 }
 
-async function placeAdjustmentLayerAboveClips(
-  project: Project,
-  sequence: Sequence,
-  clips: VideoClipTrackItem[],
-  trackItemName: string,
-  labelColorKey: LutLabelColorKey = "magenta"
-): Promise<VideoClipTrackItem> {
-  let adjItem = await findAdjustmentLayerProjectItem(project, sequence);
+export async function placeAdjustmentLayerAtSpan(params: {
+  project: Project;
+  sequence: Sequence;
+  startSeconds: number;
+  endSeconds: number;
+  destTrackIdx: number;
+  trackItemName: string;
+  labelColorKey?: LutLabelColorKey;
+  preferDedicatedProjectItem?: boolean;
+}): Promise<VideoClipTrackItem> {
+  const { project, sequence, startSeconds, endSeconds, destTrackIdx, trackItemName } = params;
+  const preferredLookup = params.preferDedicatedProjectItem ? trackItemName : undefined;
+  let adjItem = await findAdjustmentLayerProjectItem(project, sequence, preferredLookup);
   if (!adjItem) {
-    adjItem = await autoImportAdjustmentLayerProjectItem(project, sequence);
+    adjItem = await autoImportAdjustmentLayerProjectItem(project, sequence, preferredLookup);
   }
   if (!adjItem) {
     throw new Error(
@@ -1009,23 +1027,8 @@ async function placeAdjustmentLayerAboveClips(
     );
   }
 
-  let minStartSec = Infinity;
-  let maxEndSec = 0;
-  let topTrackIdx = 0;
-  for (const clip of clips) {
-    const [s, e, ti] = await Promise.all([
-      clip.getStartTime(),
-      clip.getEndTime(),
-      clip.getTrackIndex(),
-    ]);
-    if (s.seconds < minStartSec) minStartSec = s.seconds;
-    if (e.seconds > maxEndSec) maxEndSec = e.seconds;
-    if (ti > topTrackIdx) topTrackIdx = ti;
-  }
-
-  const destTrackIdx = topTrackIdx + 1;
-  const startTick = ppro.TickTime.createWithSeconds(minStartSec);
-  const endTick = ppro.TickTime.createWithSeconds(Math.max(minStartSec + 0.1, maxEndSec));
+  const startTick = ppro.TickTime.createWithSeconds(Math.max(0, startSeconds));
+  const endTick = ppro.TickTime.createWithSeconds(Math.max(startSeconds + 0.2, endSeconds));
 
   const labelMap: Record<LutLabelColorKey, number> = {
     magenta: ppro.Constants.ProjectItemColorLabel.MAGENTA,
@@ -1034,7 +1037,7 @@ async function placeAdjustmentLayerAboveClips(
     mango: ppro.Constants.ProjectItemColorLabel.MANGO,
     green: ppro.Constants.ProjectItemColorLabel.GREEN,
   };
-  const chosenColor = labelMap[labelColorKey];
+  const chosenColor = labelMap[params.labelColorKey ?? "magenta"];
 
   try {
     project.lockedAccess(() => {
@@ -1061,7 +1064,7 @@ async function placeAdjustmentLayerAboveClips(
     }, trackItemName);
   });
   if (!placedOk) {
-    throw new Error("Não foi possível inserir a Camada de Ajuste acima do clipe.");
+    throw new Error("Não foi possível inserir a Camada de Ajuste na timeline.");
   }
 
   const vTrack = await sequence.getVideoTrack(destTrackIdx);
@@ -1069,7 +1072,7 @@ async function placeAdjustmentLayerAboveClips(
   let placedAdj: VideoClipTrackItem | null = null;
   for (const item of trackItems) {
     const st = await item.getStartTime();
-    if (Math.abs(st.seconds - minStartSec) < 0.15) {
+    if (Math.abs(st.seconds - Math.max(0, startSeconds)) < 0.2) {
       placedAdj = item;
       break;
     }
@@ -1093,6 +1096,38 @@ async function placeAdjustmentLayerAboveClips(
   }
 
   return placedAdj;
+}
+
+async function placeAdjustmentLayerAboveClips(
+  project: Project,
+  sequence: Sequence,
+  clips: VideoClipTrackItem[],
+  trackItemName: string,
+  labelColorKey: LutLabelColorKey = "magenta"
+): Promise<VideoClipTrackItem> {
+  let minStartSec = Infinity;
+  let maxEndSec = 0;
+  let topTrackIdx = 0;
+  for (const clip of clips) {
+    const [s, e, ti] = await Promise.all([
+      clip.getStartTime(),
+      clip.getEndTime(),
+      clip.getTrackIndex(),
+    ]);
+    if (s.seconds < minStartSec) minStartSec = s.seconds;
+    if (e.seconds > maxEndSec) maxEndSec = e.seconds;
+    if (ti > topTrackIdx) topTrackIdx = ti;
+  }
+
+  return placeAdjustmentLayerAtSpan({
+    project,
+    sequence,
+    startSeconds: minStartSec,
+    endSeconds: maxEndSec,
+    destTrackIdx: topTrackIdx + 1,
+    trackItemName,
+    labelColorKey,
+  });
 }
 
 /**

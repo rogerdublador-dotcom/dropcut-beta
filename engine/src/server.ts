@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access, mkdir, rm, stat } from "node:fs/promises";
@@ -75,6 +76,7 @@ import {
   overrideAutoEditClipRotation,
   type AutoEditClipInput,
   type AutoEditJob,
+  type AutoEditMode,
 } from "./video/autoEditor.js";
 import {
   deleteCustomSpeedPreset,
@@ -93,7 +95,9 @@ import {
 import { renderLocalActivatePage } from "./beta/activatePage.js";
 import {
   activateBetaCode,
+  applyDownloadedUpdate,
   checkForPluginUpdate,
+  CURRENT_PLUGIN_VERSION,
   downloadPluginUpdate,
   ensureBetaAuthorizedFast,
   getBetaStatus,
@@ -282,11 +286,35 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "GET" && urlPath === "/assets/creator-hero.jpg") {
+      const heroCandidates = [
+        path.resolve(__dirname, "..", "assets", "creator-hero.jpg"),
+        path.resolve(__dirname, "..", "..", "scripts", "assets", "creator-hero.jpg"),
+      ];
+      for (const hp of heroCandidates) {
+        try {
+          await access(hp);
+          const st = await stat(hp);
+          res.writeHead(200, {
+            "Content-Type": "image/jpeg",
+            "Content-Length": String(st.size),
+            "Cache-Control": "public, max-age=86400",
+          });
+          createReadStream(hp).pipe(res);
+          return;
+        } catch {
+          // try next
+        }
+      }
+      sendJson(res, 404, { error: "Hero asset not found" });
+      return;
+    }
+
     if (req.method === "GET" && urlPath === "/health") {
       sendJson(res, 200, {
         ok: true,
         engine: "DropCut Engine",
-        version: "0.3.0",
+        version: CURRENT_PLUGIN_VERSION,
         modelLoaded: modelReady,
       });
       return;
@@ -377,6 +405,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && urlPath === "/api/v1/beta/download-update") {
       const body = await readJsonBody<{ url?: string }>(req);
       const out = await downloadPluginUpdate(body?.url);
+      sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/apply-update") {
+      const body = await readJsonBody<{ savedPath?: string }>(req);
+      const out = await applyDownloadedUpdate(body?.savedPath || "");
       sendJson(res, 200, out);
       return;
     }
@@ -634,8 +669,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && urlPath === "/premiere/adjustment-template") {
-      const body = await readJsonBody<{ width?: number; height?: number }>(req);
-      const result = await createAdjustmentLayerTemplateProject(body.width, body.height);
+      const body = await readJsonBody<{ width?: number; height?: number; layerName?: string }>(req);
+      const result = await createAdjustmentLayerTemplateProject(body.width, body.height, body.layerName);
       sendJson(res, 200, result);
       return;
     }
@@ -804,6 +839,7 @@ const server = http.createServer(async (req, res) => {
         sequenceHeight?: number;
         autoRotate?: boolean;
         autoSfx?: boolean;
+        editMode?: AutoEditMode;
         beatMarkersSeconds?: number[];
         gapSeconds?: number;
         gapMode?: "auto" | "fixed";
@@ -816,12 +852,16 @@ const server = http.createServer(async (req, res) => {
       }
 
       const gapMode: "auto" | "fixed" = body.gapMode === "fixed" ? "fixed" : "auto";
+      const editMode: AutoEditMode = body.editMode === "complete" ? "complete" : "highlights";
       const job: AutoEditJob = {
         id: randomUUID(),
         status: "queued",
         progress: 0,
         stage: "Preparando Auto Edit IA...",
         rotatedCount: 0,
+        editMode,
+        discardedTakesCount: 0,
+        filteredBadSeconds: 0,
         cuts: [],
         sfxCues: [],
         totalDurationSeconds: 0,
@@ -837,6 +877,7 @@ const server = http.createServer(async (req, res) => {
         sequenceHeight: Number(body.sequenceHeight) || 1080,
         autoRotate: body.autoRotate !== false,
         autoSfx: body.autoSfx !== false,
+        editMode,
         beatMarkersSeconds: Array.isArray(body.beatMarkersSeconds)
           ? body.beatMarkersSeconds
           : undefined,
@@ -844,6 +885,46 @@ const server = http.createServer(async (req, res) => {
         gapMode,
       });
       sendJson(res, 202, { jobId: job.id });
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/auto-edit/cleanup-originals") {
+      const body = await readJsonBody<{ paths?: string[] }>(req);
+      const uniquePaths = Array.from(
+        new Set((body.paths || []).map((p) => String(p || "").trim()).filter(Boolean))
+      );
+      let removedCount = 0;
+      const moveOneToTrash = (filePath: string): Promise<boolean> =>
+        new Promise((resolve) => {
+          if (process.platform === "win32") {
+            const escaped = filePath.replace(/'/g, "''");
+            const psCmd = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('${escaped}', 'OnlyErrorDialogs', 'SendToRecycleBin')`;
+            execFile("powershell.exe", ["-NoProfile", "-Command", psCmd], { windowsHide: true }, (err) =>
+              resolve(!err)
+            );
+          } else if (process.platform === "darwin") {
+            const escaped = filePath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+            execFile(
+              "osascript",
+              ["-e", `tell application "Finder" to delete POSIX file "${escaped}"`],
+              (err) => resolve(!err)
+            );
+          } else {
+            rm(filePath, { force: true }).then(() => resolve(true)).catch(() => resolve(false));
+          }
+        });
+
+      for (const filePath of uniquePaths) {
+        if (!/\.(mp4|mov|m4v|mts|m2ts|avi|mkv|mxf|webm)$/i.test(filePath)) continue;
+        try {
+          await access(filePath);
+          const ok = await moveOneToTrash(filePath);
+          if (ok) removedCount += 1;
+        } catch {
+          // file already moved/missing
+        }
+      }
+      sendJson(res, 200, { ok: true, removedCount });
       return;
     }
 

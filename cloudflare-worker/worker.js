@@ -11,10 +11,10 @@ const KV_CATALOG_KEY = "cfg:keys";
 const KV_RELEASE_KEY = "cfg:release";
 
 const DEFAULT_RELEASE = {
-  version: "1.0.1",
-  notes: "Correcao FFmpeg no Multicam, Desinstalador 1-Clique e sistema de Atualizacao no plugin.",
-  winUrl: "",
-  macUrl: "",
+  version: "1.1.0",
+  notes: "Auto Edit preciso (anti-tremor, camera baixa + Decupagem Completa e apagar brutos), Multicam ate 50 cameras com sync HQ 12kHz e Update 1-Clique Win/Mac.",
+  winUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.1.0/DropCut-Beta-Setup-Win64.exe",
+  macUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.1.0/DropCut-Beta-Mac.dmg",
 };
 
 const DEFAULT_KEYS = {

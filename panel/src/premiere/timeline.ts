@@ -611,6 +611,13 @@ export async function getSelectedVideoClipFrameInfo(): Promise<{
   };
 }
 
+export interface AutoEditSourceTrackItemRef {
+  videoItem: VideoClipTrackItem;
+  mediaPath: string;
+  startSec: number;
+  inSec: number;
+}
+
 export interface AutoEditSelectionContext {
   projectName: string;
   sequenceName: string;
@@ -621,6 +628,7 @@ export interface AutoEditSelectionContext {
   maxEndSeconds: number;
   playheadSeconds: number;
   allMarkerSeconds: number[];
+  sourceTimelineItems?: AutoEditSourceTrackItemRef[];
 }
 
 /**
@@ -686,6 +694,7 @@ export async function getAutoEditSelectionContext(
   }
 
   const rawClips: Array<{
+    videoItem: VideoClipTrackItem;
     startSec: number;
     endSec: number;
     trackIndex: number;
@@ -716,6 +725,7 @@ export async function getAutoEditSelectionContext(
     ]);
 
     rawClips.push({
+      videoItem: vClip,
       startSec: startTime.seconds,
       endSec: endTime.seconds,
       trackIndex,
@@ -758,7 +768,83 @@ export async function getAutoEditSelectionContext(
     maxEndSeconds,
     playheadSeconds: playhead.seconds,
     allMarkerSeconds,
+    sourceTimelineItems: rawClips.map((c) => ({
+      videoItem: c.videoItem,
+      mediaPath: c.mediaPath,
+      startSec: c.startSec,
+      inSec: c.inSec,
+    })),
   };
+}
+
+/**
+ * Removes the raw source video clips (and matching linked camera audio) that were
+ * already processed by Auto Edit, leaving the newly decoupled cuts clean on timeline.
+ */
+export async function removeOriginalAutoEditClipsFromTimeline(
+  sourceRefs: AutoEditSourceTrackItemRef[]
+): Promise<number> {
+  if (!sourceRefs || sourceRefs.length === 0) return 0;
+  const project = await ppro.Project.getActiveProject();
+  if (!project) return 0;
+  const sequence = await project.getActiveSequence();
+  if (!sequence) return 0;
+
+  const seqEditor = ppro.SequenceEditor.getEditor(sequence);
+  const aTrackCount = await sequence.getAudioTrackCount();
+  const audioTargets: AudioClipTrackItem[] = [];
+
+  for (let a = 0; a < aTrackCount; a++) {
+    const aTrack = await sequence.getAudioTrack(a);
+    const aItems = aTrack.getTrackItems(ppro.Constants.TrackItemType.CLIP, false);
+    for (const ai of aItems) {
+      try {
+        const pi = await ai.getProjectItem();
+        const cpi = ppro.ClipProjectItem.cast(pi);
+        const mediaPath = cpi ? await cpi.getMediaFilePath() : "";
+        if (!mediaPath) continue;
+        const [st, inPt] = await Promise.all([ai.getStartTime(), ai.getInPoint()]);
+        const norm = mediaPath.toLowerCase();
+        const matched = sourceRefs.some(
+          (src) =>
+            src.mediaPath.toLowerCase() === norm &&
+            Math.abs(src.startSec - st.seconds) < 0.04 &&
+            Math.abs(src.inSec - inPt.seconds) < 0.04
+        );
+        if (matched) audioTargets.push(ai);
+      } catch {
+        // ignore unmapped audio items
+      }
+    }
+  }
+
+  let removedCount = 0;
+  ppro.TrackItemSelection.createEmptySelection((sel) => {
+    for (const src of sourceRefs) sel.addItem(src.videoItem, true);
+    project.lockedAccess(() => {
+      const ok = project.executeTransaction((ca) => {
+        ca.addAction(
+          seqEditor.createRemoveItemsAction(sel, false, ppro.Constants.MediaType.VIDEO, false)
+        );
+      }, "DropCut Auto Edit: Remover brutos originais (Vídeo)");
+      if (ok) removedCount += sourceRefs.length;
+    });
+  });
+
+  if (audioTargets.length > 0) {
+    ppro.TrackItemSelection.createEmptySelection((selA) => {
+      for (const ai of audioTargets) selA.addItem(ai, true);
+      project.lockedAccess(() => {
+        project.executeTransaction((ca) => {
+          ca.addAction(
+            seqEditor.createRemoveItemsAction(selA, false, ppro.Constants.MediaType.AUDIO, false)
+          );
+        }, "DropCut Auto Edit: Remover brutos originais (Áudio)");
+      });
+    });
+  }
+
+  return removedCount;
 }
 
 /**
@@ -812,7 +898,18 @@ export async function buildAutoEditOnTimeline(params: {
     }
   }
 
-  const aTrackCount = await sequence.getAudioTrackCount();
+  const [aTrackCount, timebaseRaw] = await Promise.all([
+    sequence.getAudioTrackCount(),
+    sequence.getTimebase().catch(() => ""),
+  ]);
+  const tbNum = Number(timebaseRaw);
+  const sequenceFps =
+    Number.isFinite(tbNum) && tbNum > 0
+      ? Math.max(12, Math.min(240, 254016000000 / tbNum))
+      : 29.97;
+  const snapToSeqFrame = (sec: number): number =>
+    Math.max(0, Math.round(sec * sequenceFps) / sequenceFps);
+
   const sfxBaseTrackIdx = aTrackCount >= 2 ? 1 : 0;
   const trashCameraAudioTrackIdx = Math.max(sfxBaseTrackIdx + 2, aTrackCount);
   const seqEditor = ppro.SequenceEditor.getEditor(sequence);
@@ -828,11 +925,12 @@ export async function buildAutoEditOnTimeline(params: {
     if (!clipProjItem) continue;
     touchedProjItems.push(clipProjItem);
 
-    const inTick = ppro.TickTime.createWithSeconds(cut.inSeconds);
-    const outTick = ppro.TickTime.createWithSeconds(cut.outSeconds);
-    const destTick = ppro.TickTime.createWithSeconds(
-      Math.max(0, params.startSeconds + cut.timelineStartSeconds)
-    );
+    const snappedIn = snapToSeqFrame(cut.inSeconds);
+    const snappedOut = Math.max(snappedIn + 1 / sequenceFps, snapToSeqFrame(cut.outSeconds));
+    const snappedDest = snapToSeqFrame(Math.max(0, params.startSeconds + cut.timelineStartSeconds));
+    const inTick = ppro.TickTime.createWithSeconds(snappedIn);
+    const outTick = ppro.TickTime.createWithSeconds(snappedOut);
+    const destTick = ppro.TickTime.createWithSeconds(snappedDest);
 
     project.lockedAccess(() => {
       project.executeTransaction((ca) => {

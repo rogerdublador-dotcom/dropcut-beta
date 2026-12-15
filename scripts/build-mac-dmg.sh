@@ -45,6 +45,7 @@ for sub in bin luts models premiere presets sfx; do
     cp -R "$ROOT/engine/assets/$sub" "$APP_DIR/Contents/Resources/payload/engine/assets/$sub"
   fi
 done
+[ -f "$ROOT/engine/assets/creator-hero.jpg" ] && cp "$ROOT/engine/assets/creator-hero.jpg" "$APP_DIR/Contents/Resources/payload/engine/assets/creator-hero.jpg" || true
 rm -f "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp.exe"
 
 echo "[3/5] Baixando Node.js portátil e yt-dlp universal para macOS..."
@@ -85,7 +86,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIdentifier</key>
   <string>com.rogerhenriqueofficial.dropcut.installer</string>
   <key>CFBundleName</key>
-  <string>Install DropCut Beta v1.0</string>
+  <string>Install DropCut Beta v1.1.0</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleSignature</key>
@@ -93,7 +94,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.0.0</string>
+  <string>1.1.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>LSMinimumSystemVersion</key>
@@ -144,14 +145,18 @@ chmod +x "$APP_DIR/Contents/MacOS/install" "$APP_DIR/Contents/Resources/payload/
 cat > "$APP_DIR/Contents/Resources/install.sh" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+SILENT_UPDATE=0
+if [ "${1:-}" = "--silent-update" ] || [ "${DROPCUT_SILENT_UPDATE:-0}" = "1" ]; then
+  SILENT_UPDATE=1
+fi
 RES_APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 
-trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Beta v1.0 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Beta v1.0 — Erro\"" || true' ERR
+trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Beta v1.1.0 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Beta v1.1.0 — Erro\"" || true' ERR
 
-osascript -e 'display notification "Instalando DropCut Beta v1.0 e plugin Premiere Pro..." with title "DropCut Beta v1.0 by @rogerhenriqueofficial"' || true
+osascript -e 'display notification "Atualizando DropCut Beta v1.1.0 e plugin Premiere Pro..." with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
 
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
@@ -246,7 +251,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIdentifier</key>
   <string>com.rogerhenriqueofficial.dropcut.launcher</string>
   <key>CFBundleName</key>
-  <string>DropCut Beta v1.0</string>
+  <string>DropCut Beta v1.1.0</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleSignature</key>
@@ -254,7 +259,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.0.0</string>
+  <string>1.1.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -283,8 +288,12 @@ for _ in $(seq 1 20); do
 done
 
 trap - ERR
-osascript -e 'display dialog "DropCut Beta v1.0 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Login e selecao de Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Beta)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Beta v1.0 by @rogerhenriqueofficial"' || true
-open "http://127.0.0.1:48720/activate"
+if [ "$SILENT_UPDATE" = "1" ]; then
+  osascript -e 'display dialog "DropCut Beta v1.1.0 atualizado com sucesso (sem precisar desinstalar)!\n\nSua licença e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
+else
+  osascript -e 'display dialog "DropCut Beta v1.1.0 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Login e selecao de Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Beta)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
+  open "http://127.0.0.1:48720/activate"
+fi
 EOF
 chmod +x "$APP_DIR/Contents/Resources/install.sh"
 xattr -cr "$APP_DIR" 2>/dev/null || true
@@ -313,7 +322,7 @@ cat > "$UNINST_DIR/Contents/Info.plist" << 'UEOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.0.1</string>
+  <string>1.1.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -355,9 +364,9 @@ codesign --force --sign - "$UNINST_DIR/Contents/MacOS/uninstall" 2>/dev/null || 
 codesign --force --deep --sign - "$UNINST_DIR" 2>/dev/null || true
 
 cat > "$DMG_SRC/LEIA-ME_MAC.txt" << 'TXT'
-DropCut Beta v1.0.1 by @rogerhenriqueofficial
+DropCut Beta v1.1.0 by @rogerhenriqueofficial
 ================================================
-1. Clique em "Install DropCut Beta.app" para instalar.
+1. Clique em "Install DropCut Beta.app" para instalar ou atualizar (preserva login e pastas!).
 2. Caso o macOS Tahoe/Sequoia bloqueie por ser beta sem assinatura paga da Apple:
    Abra o Terminal e rode:
    xattr -cr ~/Downloads/DropCut-Beta-Mac.dmg && open ~/Downloads/DropCut-Beta-Mac.dmg
@@ -366,6 +375,6 @@ TXT
 
 echo "[5/5] Gerando imagem $OUT_DMG..."
 rm -f "$OUT_DMG"
-hdiutil create -volname "DropCut Beta v1.0.1" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
+hdiutil create -volname "DropCut Beta v1.1.0" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
 rm -rf "$STAGING"
 echo "SUCESSO! DMG gerado em: $OUT_DMG"
