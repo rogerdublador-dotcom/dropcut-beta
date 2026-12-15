@@ -449,7 +449,7 @@ public class DropCutStudioWindow : Window {
       Background = DropCutApi.Brush("#1C1F26"),
       BorderBrush = DropCutApi.Brush("#333846"),
       BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(999),
+      CornerRadius = new CornerRadius(6),
       Padding = new Thickness(9, 2, 9, 2),
       Margin = new Thickness(10, 0, 0, 0),
       VerticalAlignment = VerticalAlignment.Center
@@ -474,20 +474,25 @@ public class DropCutStudioWindow : Window {
     Grid.SetRow(header, 0);
     rootGrid.Children.Add(header);
 
-    // 2. Main 2-Column Workspace (Left: Creator Hero Card, Right: Wizard / Onboarding)
-    var bodyGrid = new Grid { Margin = new Thickness(18, 16, 18, 16) };
-    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(345) });
-    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+    // 2. Main 2-Column Workspace (Left: Flush Continuous-Gradient Creator Hero 340px, Right: Wizard / Onboarding)
+    var bodyGrid = new Grid { Margin = new Thickness(0) };
+    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
     bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
     var leftPanel = BuildLeftPreviewColumn();
     Grid.SetColumn(leftPanel, 0);
     bodyGrid.Children.Add(leftPanel);
 
+    var rightWrap = new Border {
+      Background = DropCutApi.Brush("#111215"),
+      CornerRadius = new CornerRadius(0, 0, 12, 0),
+      Padding = new Thickness(20, 16, 20, 16)
+    };
     var rightHost = new Grid();
-    Grid.SetColumn(rightHost, 2);
+    rightWrap.Child = rightHost;
+    Grid.SetColumn(rightWrap, 1);
 
-    viewIntro = BuildIntroInstallView();
+    viewIntro = BuildIntroInstallView(icoBmp);
     viewPost = BuildPostInstallOnboardingView();
     if (isInstallerMode) {
       viewIntro.Visibility = Visibility.Visible;
@@ -499,7 +504,7 @@ public class DropCutStudioWindow : Window {
 
     rightHost.Children.Add(viewIntro);
     rightHost.Children.Add(viewPost);
-    bodyGrid.Children.Add(rightHost);
+    bodyGrid.Children.Add(rightWrap);
 
     Grid.SetRow(bodyGrid, 1);
     rootGrid.Children.Add(bodyGrid);
@@ -513,129 +518,175 @@ public class DropCutStudioWindow : Window {
   }
 
   private Border BuildLeftPreviewColumn() {
-    var card = new Border {
-      Background = DropCutApi.Brush("#16181D"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(10),
-      Padding = new Thickness(14)
-    };
-
-    var dock = new DockPanel { LastChildFill = false };
-
-    // Bottom compatibility pill
-    var capPill = new Border {
-      Background = DropCutApi.Brush("#131519"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(6),
-      Padding = new Thickness(10, 7, 10, 7),
-      Margin = new Thickness(0, 10, 0, 0)
-    };
-    capPill.Child = new TextBlock {
-      Text = "Compatível com Premiere Pro • Windows & Mac",
-      FontSize = 10.5,
-      FontWeight = FontWeights.SemiBold,
-      Foreground = DropCutApi.Brush("#9CA3AF"),
-      HorizontalAlignment = HorizontalAlignment.Center
-    };
-    DockPanel.SetDock(capPill, Dock.Bottom);
-    dock.Children.Add(capPill);
-
-    var stack = new StackPanel();
-    DockPanel.SetDock(stack, Dock.Top);
-
-    // Creator Hero Portrait Frame
-    var imgWrap = new Border {
-      CornerRadius = new CornerRadius(8),
-      Background = DropCutApi.Brush("#131519"),
-      BorderBrush = DropCutApi.Brush("#333846"),
-      BorderThickness = new Thickness(1),
-      Height = 325,
+    var clipHost = new Border {
+      Background = DropCutApi.Brush("#111215"),
+      BorderThickness = new Thickness(0),
+      CornerRadius = new CornerRadius(0, 0, 0, 12),
       ClipToBounds = true
     };
+
+    var layers = new Grid();
+
+    // Layer 1: Full-height creator photo flush against top/left/bottom edges (no card/frame)
     var heroBmp = DropCutApi.LoadResourceBitmap("DropCutCreatorHero.jpg");
     if (heroBmp == null) heroBmp = DropCutApi.LoadResourceBitmap("DropCutPreview.png");
     if (heroBmp != null) {
-      imgWrap.Child = new Image {
+      layers.Children.Add(new Image {
         Source = heroBmp,
         Stretch = Stretch.UniformToFill,
         VerticalAlignment = VerticalAlignment.Top
-      };
+      });
     }
-    stack.Children.Add(imgWrap);
 
-    stack.Children.Add(new TextBlock {
-      Text = "Bem-vindo ao DropCut!",
-      FontSize = 16,
-      FontWeight = FontWeights.ExtraBold,
-      Foreground = DropCutApi.Brush("#F3F4F6"),
-      Margin = new Thickness(0, 12, 0, 6)
-    });
+    // Layer 2: Subtle amber top glow
+    var topGlow = new LinearGradientBrush();
+    topGlow.StartPoint = new Point(0.5, 0.0);
+    topGlow.EndPoint = new Point(0.5, 0.38);
+    topGlow.GradientStops.Add(new GradientStop(Color.FromArgb(44, 245, 158, 11), 0.0));
+    topGlow.GradientStops.Add(new GradientStop(Color.FromArgb(0, 245, 158, 11), 1.0));
+    layers.Children.Add(new Border { Background = topGlow, IsHitTestVisible = false });
 
-    var badgeBorder = new Border {
-      Background = new SolidColorBrush(Color.FromArgb(30, 245, 158, 11)),
-      BorderBrush = new SolidColorBrush(Color.FromArgb(90, 245, 158, 11)),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(999),
-      Padding = new Thickness(9, 3, 9, 3),
+    // Layer 3: Soft horizontal fade (left transparent -> dark graphite #111215 on the right)
+    var hFade = new LinearGradientBrush();
+    hFade.StartPoint = new Point(0.0, 0.5);
+    hFade.EndPoint = new Point(1.0, 0.5);
+    hFade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 17, 18, 21), 0.0));
+    hFade.GradientStops.Add(new GradientStop(Color.FromArgb(62, 17, 18, 21), 0.56));
+    hFade.GradientStops.Add(new GradientStop(Color.FromArgb(240, 17, 18, 21), 0.93));
+    hFade.GradientStops.Add(new GradientStop(Color.FromArgb(255, 17, 18, 21), 1.0));
+    layers.Children.Add(new Border { Background = hFade, IsHitTestVisible = false });
+
+    // Layer 4: Vertical fade darkening the base smoothly for crisp left-aligned text
+    var vFade = new LinearGradientBrush();
+    vFade.StartPoint = new Point(0.5, 0.34);
+    vFade.EndPoint = new Point(0.5, 0.95);
+    vFade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 17, 18, 21), 0.0));
+    vFade.GradientStops.Add(new GradientStop(Color.FromArgb(198, 17, 18, 21), 0.52));
+    vFade.GradientStops.Add(new GradientStop(Color.FromArgb(252, 17, 18, 21), 0.88));
+    vFade.GradientStops.Add(new GradientStop(Color.FromArgb(255, 17, 18, 21), 1.0));
+    layers.Children.Add(new Border { Background = vFade, IsHitTestVisible = false });
+
+    // Layer 5: Left-aligned editorial copy over the dark gradient base
+    var textStack = new StackPanel {
+      VerticalAlignment = VerticalAlignment.Bottom,
       HorizontalAlignment = HorizontalAlignment.Left,
-      Margin = new Thickness(0, 0, 0, 8)
+      Margin = new Thickness(20, 0, 18, 20)
     };
-    badgeBorder.Child = new TextBlock {
-      Text = "Criado por @rogerhenriqueofficial",
-      FontSize = 10.5,
-      FontWeight = FontWeights.Bold,
-      Foreground = DropCutApi.Brush("#FBBF24")
-    };
-    stack.Children.Add(badgeBorder);
 
-    stack.Children.Add(new TextBlock {
-      Text = "Menos tempo decupando e sincronizando. Mais tempo entregando shows, DVDs e aftermovies épicos.",
-      FontSize = 11.5,
-      Foreground = DropCutApi.Brush("#9CA3AF"),
-      TextWrapping = TextWrapping.Wrap,
-      LineHeight = 16.5
+    var creditRow = new StackPanel {
+      Orientation = Orientation.Horizontal,
+      VerticalAlignment = VerticalAlignment.Center,
+      Margin = new Thickness(0, 0, 0, 6)
+    };
+    creditRow.Children.Add(new Border {
+      Width = 18,
+      Height = 2.5,
+      Background = DropCutApi.Brush("#F59E0B"),
+      CornerRadius = new CornerRadius(1.5),
+      VerticalAlignment = VerticalAlignment.Center,
+      Margin = new Thickness(0, 0, 7, 0)
+    });
+    creditRow.Children.Add(new TextBlock {
+      Text = "CRIADO POR @ROGERHENRIQUEOFFICIAL",
+      FontSize = 9.5,
+      FontWeight = FontWeights.ExtraBold,
+      Foreground = DropCutApi.Brush("#FBBF24"),
+      VerticalAlignment = VerticalAlignment.Center
+    });
+    textStack.Children.Add(creditRow);
+
+    textStack.Children.Add(new TextBlock {
+      Text = "Bem-vindo ao DropCut!",
+      FontSize = 19,
+      FontWeight = FontWeights.ExtraBold,
+      Foreground = DropCutApi.Brush("#FFFFFF"),
+      Margin = new Thickness(0, 0, 0, 5)
     });
 
-    dock.Children.Add(stack);
-    card.Child = dock;
-    return card;
+    textStack.Children.Add(new TextBlock {
+      Text = "Menos tempo decupando e sincronizando. Mais tempo entregando shows, DVDs e aftermovies épicos.",
+      FontSize = 11.2,
+      Foreground = DropCutApi.Brush("#D1D5DB"),
+      TextWrapping = TextWrapping.Wrap,
+      LineHeight = 16,
+      Margin = new Thickness(0, 0, 0, 10)
+    });
+
+    var capTag = new Border {
+      Background = new SolidColorBrush(Color.FromArgb(228, 22, 24, 29)),
+      BorderBrush = DropCutApi.Brush("#333846"),
+      BorderThickness = new Thickness(1),
+      CornerRadius = new CornerRadius(6),
+      Padding = new Thickness(9, 5, 9, 5),
+      HorizontalAlignment = HorizontalAlignment.Left
+    };
+    capTag.Child = new TextBlock {
+      Text = "Compatível com Premiere Pro • Windows & Mac",
+      FontSize = 10,
+      FontWeight = FontWeights.SemiBold,
+      Foreground = DropCutApi.Brush("#D1D5DB")
+    };
+    textStack.Children.Add(capTag);
+
+    layers.Children.Add(textStack);
+    clipHost.Child = layers;
+    return clipHost;
   }
 
-  private Border MakeFeatureTile(string title, string dotHex) {
+  private Border MakeFeatureTile(string title, string desc, string iconHex, string glyph) {
     var b = new Border {
       Background = DropCutApi.Brush("#16181D"),
       BorderBrush = DropCutApi.Brush("#272B35"),
       BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(8),
-      Padding = new Thickness(10, 9, 10, 9),
+      CornerRadius = new CornerRadius(7),
+      Padding = new Thickness(10, 8, 10, 8),
       Margin = new Thickness(0, 0, 8, 8)
     };
     var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    var c = DropCutApi.Hex(iconHex);
     var icoBox = new Border {
-      Width = 22,
-      Height = 22,
-      CornerRadius = new CornerRadius(5),
-      Background = DropCutApi.Brush("#1C1F26"),
-      BorderBrush = DropCutApi.Brush("#333846"),
+      Width = 28,
+      Height = 28,
+      CornerRadius = new CornerRadius(6),
+      Background = new SolidColorBrush(Color.FromArgb(30, c.R, c.G, c.B)),
+      BorderBrush = new SolidColorBrush(Color.FromArgb(95, c.R, c.G, c.B)),
       BorderThickness = new Thickness(1),
-      Margin = new Thickness(0, 0, 8, 0)
+      Margin = new Thickness(0, 0, 9, 0),
+      VerticalAlignment = VerticalAlignment.Center
     };
-    icoBox.Child = new Ellipse { Width = 8, Height = 8, Fill = DropCutApi.Brush(dotHex), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    icoBox.Child = new TextBlock {
+      Text = glyph,
+      FontSize = 13,
+      FontWeight = FontWeights.Bold,
+      Foreground = new SolidColorBrush(c),
+      HorizontalAlignment = HorizontalAlignment.Center,
+      VerticalAlignment = VerticalAlignment.Center
+    };
     row.Children.Add(icoBox);
-    row.Children.Add(new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#F3F4F6"), VerticalAlignment = VerticalAlignment.Center });
+
+    var txtCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+    txtCol.Children.Add(new TextBlock {
+      Text = title,
+      FontSize = 11.5,
+      FontWeight = FontWeights.Bold,
+      Foreground = DropCutApi.Brush("#F3F4F6")
+    });
+    txtCol.Children.Add(new TextBlock {
+      Text = desc,
+      FontSize = 9.5,
+      Foreground = DropCutApi.Brush("#9CA3AF"),
+      Margin = new Thickness(0, 1, 0, 0)
+    });
+    row.Children.Add(txtCol);
     b.Child = row;
     return b;
   }
 
-  private Border BuildIntroInstallView() {
+  private Border BuildIntroInstallView(BitmapImage icoBmp) {
     var panel = new Border {
       Background = DropCutApi.Brush("#111215"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(10),
-      Padding = new Thickness(18)
+      BorderThickness = new Thickness(0),
+      Padding = new Thickness(0)
     };
 
     var root = new DockPanel { LastChildFill = true };
@@ -644,56 +695,73 @@ public class DropCutStudioWindow : Window {
     DockPanel.SetDock(top, Dock.Top);
 
     var hdrRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-    var osPill = new Border {
-      Background = DropCutApi.Brush("#1C1F26"),
-      BorderBrush = DropCutApi.Brush("#333846"),
+    var toolsTag = new Border {
+      Background = new SolidColorBrush(Color.FromArgb(30, 245, 158, 11)),
+      BorderBrush = new SolidColorBrush(Color.FromArgb(100, 245, 158, 11)),
       BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(999),
-      Padding = new Thickness(10, 3, 10, 3),
+      CornerRadius = new CornerRadius(6),
+      Padding = new Thickness(10, 4, 10, 4),
       VerticalAlignment = VerticalAlignment.Center
     };
-    osPill.Child = new TextBlock { Text = "Windows & Mac", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#F3F4F6") };
-    DockPanel.SetDock(osPill, Dock.Right);
-    hdrRow.Children.Add(osPill);
+    toolsTag.Child = new TextBlock { Text = "13 Ferramentas IA", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#FBBF24") };
+    DockPanel.SetDock(toolsTag, Dock.Right);
+    hdrRow.Children.Add(toolsTag);
 
-    var brandStack = new StackPanel();
+    var brandRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    if (icoBmp != null) {
+      var logoBox = new Border {
+        Width = 34,
+        Height = 34,
+        CornerRadius = new CornerRadius(7),
+        Background = DropCutApi.Brush("#1C1F26"),
+        BorderBrush = DropCutApi.Brush("#333846"),
+        BorderThickness = new Thickness(1),
+        Padding = new Thickness(5),
+        Margin = new Thickness(0, 0, 10, 0),
+        VerticalAlignment = VerticalAlignment.Center
+      };
+      logoBox.Child = new Image { Source = icoBmp, Stretch = Stretch.Uniform };
+      brandRow.Children.Add(logoBox);
+    }
+    var brandStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
     brandStack.Children.Add(new TextBlock {
       Text = "DropCut Studio v1.0",
-      FontSize = 20,
+      FontSize = 19,
       FontWeight = FontWeights.ExtraBold,
       Foreground = DropCutApi.Brush("#F3F4F6")
     });
     brandStack.Children.Add(new TextBlock {
-      Text = "@rogerhenriqueofficial",
+      Text = "Instalação automática direta no Adobe Premiere Pro",
       FontSize = 11,
-      Foreground = DropCutApi.Brush("#6B7280")
+      Foreground = DropCutApi.Brush("#9CA3AF")
     });
-    hdrRow.Children.Add(brandStack);
+    brandRow.Children.Add(brandStack);
+    hdrRow.Children.Add(brandRow);
     top.Children.Add(hdrRow);
 
     top.Children.Add(new TextBlock {
-      Text = "Instalação automática completa direto no Adobe Premiere Pro.",
-      FontSize = 12,
+      Text = "SUÍTE COMPLETA INCLUÍDA NA INSTALAÇÃO",
+      FontSize = 10,
+      FontWeight = FontWeights.ExtraBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
-      TextWrapping = TextWrapping.Wrap,
-      Margin = new Thickness(0, 2, 0, 14)
+      Margin = new Thickness(0, 10, 0, 8)
     });
 
-    // Feature grid (2 columns x 4 rows) matching Stitch Screen 1
-    var featGrid = new Grid { Margin = new Thickness(0, 0, -8, 6) };
+    // Feature grid (4 rows x 2 columns) with colored icon, title and short description
+    var featGrid = new Grid { Margin = new Thickness(0, 0, -8, 4) };
     featGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
     featGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
     for (int r = 0; r < 4; r++) featGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
     var tiles = new[] {
-      MakeFeatureTile("Auto Edit IA (4fps)", "#F59E0B"),
-      MakeFeatureTile("Stems IA & EQ", "#10B981"),
-      MakeFeatureTile("BPM & Grid", "#FB7185"),
-      MakeFeatureTile("SFX & FX Vídeo", "#38BDF8"),
-      MakeFeatureTile("Overlays & Transições", "#FBBF24"),
-      MakeFeatureTile("LUTs & Presets", "#C084FC"),
-      MakeFeatureTile("Multicam Preciso + Não Sincronizado", "#60A5FA"),
-      MakeFeatureTile("Speed Studio + YT/IG/TT", "#F97316")
+      MakeFeatureTile("Auto Edit IA (4fps)", "Decupagem e cortes no ritmo", "#F59E0B", "⚡"),
+      MakeFeatureTile("Stems IA & EQ", "Separação Vocal, Drum e Bass", "#10B981", "ılı"),
+      MakeFeatureTile("BPM & Grid", "Batidas e marcadores na agulha", "#FB7185", "♩"),
+      MakeFeatureTile("SFX & FX Vídeo", "Impactos, risers e flash/shake", "#38BDF8", "✦"),
+      MakeFeatureTile("Overlays & Transições", "Fumaça, flares e transições", "#FBBF24", "❖"),
+      MakeFeatureTile("LUTs & Presets", "Perfis Log, S-Log3 e Rec.709", "#C084FC", "◐"),
+      MakeFeatureTile("Multicam Preciso", "Sync HQ até 50 câmeras", "#60A5FA", "⊞"),
+      MakeFeatureTile("Speed Studio + Social", "Curvas speed e YT/IG/TT", "#F97316", "▶")
     };
     for (int i = 0; i < tiles.Length; i++) {
       Grid.SetRow(tiles[i], i / 2);
@@ -703,7 +771,7 @@ public class DropCutStudioWindow : Window {
     top.Children.Add(featGrid);
     root.Children.Add(top);
 
-    // Bottom progress + Amber Install CTA
+    // Bottom progress + Amber Install CTA + Uninstall link
     var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
     DockPanel.SetDock(bottom, Dock.Bottom);
 
@@ -712,36 +780,45 @@ public class DropCutStudioWindow : Window {
       FontSize = 11,
       FontWeight = FontWeights.SemiBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
-      Margin = new Thickness(0, 8, 0, 7)
+      Margin = new Thickness(0, 6, 0, 6)
     };
     bottom.Children.Add(txtProgressLabel);
 
     progressTrack = new Border {
       Height = 7,
-      CornerRadius = new CornerRadius(999),
+      CornerRadius = new CornerRadius(4),
       Background = DropCutApi.Brush("#1C1F26"),
       BorderBrush = DropCutApi.Brush("#272B35"),
       BorderThickness = new Thickness(1),
-      Margin = new Thickness(0, 0, 0, 12),
+      Margin = new Thickness(0, 0, 0, 10),
       ClipToBounds = true
     };
     progressFill = new Border {
       Width = 0,
       Height = 7,
-      CornerRadius = new CornerRadius(999),
+      CornerRadius = new CornerRadius(4),
       HorizontalAlignment = HorizontalAlignment.Left,
       Background = DropCutApi.AmberGrad()
     };
     progressTrack.Child = progressFill;
     bottom.Children.Add(progressTrack);
 
-    btnInstall = DropCutApi.MakeGradientButton("INSTALAR DROPCUT v1.0 AGORA  →", 44);
+    btnInstall = DropCutApi.MakeGradientButton("INSTALAR DROPCUT v1.0 AGORA →", 44);
     btnInstall.Click += OnInstallClick;
     bottom.Children.Add(btnInstall);
 
-    var btnUninstallIntro = DropCutApi.MakeDarkButton("Desinstalar DropCut deste computador", 28, "#333846");
-    btnUninstallIntro.Margin = new Thickness(0, 8, 0, 0);
-    btnUninstallIntro.Foreground = DropCutApi.Brush("#9CA3AF");
+    var btnUninstallIntro = new Button {
+      Content = "Desinstalar DropCut deste computador",
+      Height = 26,
+      Margin = new Thickness(0, 7, 0, 0),
+      FontSize = 11,
+      FontWeight = FontWeights.SemiBold,
+      Foreground = DropCutApi.Brush("#9CA3AF"),
+      Background = Brushes.Transparent,
+      BorderThickness = new Thickness(0),
+      Cursor = Cursors.Hand,
+      HorizontalAlignment = HorizontalAlignment.Center
+    };
     btnUninstallIntro.Click += delegate {
       if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Premiere)?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
         DropCutApi.RunFullUninstall();
@@ -760,18 +837,16 @@ public class DropCutStudioWindow : Window {
   private Border BuildPostInstallOnboardingView() {
     var panel = new Border {
       Background = DropCutApi.Brush("#111215"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(10),
-      Padding = new Thickness(16)
+      BorderThickness = new Thickness(0),
+      Padding = new Thickness(0)
     };
 
     var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     var sp = new StackPanel();
 
-    // Welcome Banner matching Stitch Screen 2
+    // Welcome Banner matching Screen 2
     var welcomeCard = new Border {
-      CornerRadius = new CornerRadius(9),
+      CornerRadius = new CornerRadius(8),
       Padding = new Thickness(12, 10, 12, 10),
       BorderThickness = new Thickness(1),
       BorderBrush = new SolidColorBrush(Color.FromArgb(95, 245, 158, 11)),
@@ -783,7 +858,7 @@ public class DropCutStudioWindow : Window {
       Background = new SolidColorBrush(Color.FromArgb(30, 245, 158, 11)),
       BorderBrush = new SolidColorBrush(Color.FromArgb(90, 245, 158, 11)),
       BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(999),
+      CornerRadius = new CornerRadius(6),
       Padding = new Thickness(9, 3, 9, 3),
       VerticalAlignment = VerticalAlignment.Center
     };
@@ -958,7 +1033,22 @@ public class DropCutStudioWindow : Window {
     btnApplyAndLogin.Click += OnApplyAndActivateClick;
     sp.Children.Add(btnApplyAndLogin);
 
-    var rowBtns = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+    var btnOpenPremierePost = DropCutApi.MakeDarkButton("ABRIR ADOBE PREMIERE PRO →", 36, "#F59E0B");
+    btnOpenPremierePost.Foreground = DropCutApi.Brush("#FBBF24");
+    btnOpenPremierePost.Margin = new Thickness(0, 7, 0, 0);
+    btnOpenPremierePost.Click += delegate {
+      try {
+        DropCutApi.PostJson("/api/v1/beta/open-premiere", "{}", 4000);
+        txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
+        txtPostStatus.Text = "Abrindo Adobe Premiere Pro... Acesse Janela > Extensoes > DropCut.";
+      } catch {
+        txtPostStatus.Foreground = DropCutApi.Brush("#FBBF24");
+        txtPostStatus.Text = "Abra o Adobe Premiere Pro e acesse Janela > Extensoes > DropCut.";
+      }
+    };
+    sp.Children.Add(btnOpenPremierePost);
+
+    var rowBtns = new Grid { Margin = new Thickness(0, 7, 0, 0) };
     rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
     rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
     rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });

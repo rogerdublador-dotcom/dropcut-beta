@@ -416,6 +416,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && urlPath === "/api/v1/beta/open-premiere") {
+      let launched = false;
+      if (process.platform === "darwin") {
+        const appsDir = "/Applications";
+        const cmd = `APP_PATH=$(ls -d ${appsDir}/Adobe\\ Premiere\\ Pro*/Adobe\\ Premiere\\ Pro*.app 2>/dev/null | head -n 1); if [ -n "$APP_PATH" ]; then open "$APP_PATH"; fi`;
+        execFile("/bin/bash", ["-c", cmd], (err) => {
+          void err;
+        });
+        launched = true;
+      } else if (process.platform === "win32") {
+        const ps = `$p = Get-ChildItem 'C:\\Program Files\\Adobe\\Adobe Premiere Pro*' -Filter 'Adobe Premiere Pro.exe' -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1; if ($p) { Start-Process -FilePath $p.FullName }`;
+        execFile("powershell.exe", ["-NoProfile", "-Command", ps], { windowsHide: true }, (err) => {
+          void err;
+        });
+        launched = true;
+      }
+      sendJson(res, 200, { ok: true, launched });
+      return;
+    }
+
     const betaGate = await ensureBetaAuthorizedFast();
     if (!betaGate.authenticated || betaGate.expired) {
       sendJson(res, 403, {

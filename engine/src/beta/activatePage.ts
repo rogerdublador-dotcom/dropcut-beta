@@ -1,7 +1,7 @@
 /**
  * Built-in local activation, offline packs setup & welcome portal served at
  * http://127.0.0.1:48720/activate (used by macOS installer & desktop launcher).
- * Styled after DropCut Studio v1.0 Official Installer (Obsidian Graphite + Amber).
+ * Styled after DropCut Studio v1.0 Official Installer (Obsidian Graphite + Amber, pure Flexbox).
  */
 export function renderLocalActivatePage(): string {
   return `<!doctype html>
@@ -24,11 +24,11 @@ export function renderLocalActivatePage(): string {
     --text-muted: #6B7280;
     --accent-amber: #F59E0B;
     --accent-amber-hover: #FBBF24;
-    --accent-amber-soft: rgba(245, 158, 11, 0.12);
-    --accent-amber-border: rgba(245, 158, 11, 0.35);
+    --accent-amber-soft: rgba(245, 158, 11, 0.14);
+    --accent-amber-border: rgba(245, 158, 11, 0.4);
     --status-online: #10B981;
     --status-online-soft: rgba(16, 185, 129, 0.12);
-    --status-online-border: rgba(16, 185, 129, 0.35);
+    --status-online-border: rgba(16, 185, 129, 0.38);
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --font-mono: "SF Mono", "Cascadia Code", Consolas, monospace;
   }
@@ -48,17 +48,17 @@ export function renderLocalActivatePage(): string {
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    padding: 20px;
+    padding: 18px;
   }
   .installer-window {
     display: flex;
     flex-direction: column;
-    width: 940px;
+    width: 960px;
     max-width: 100%;
     background-color: var(--bg-root);
     border: 1px solid var(--border-medium);
-    border-radius: 12px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    border-radius: 10px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
     overflow: hidden;
   }
   .win-titlebar {
@@ -68,70 +68,177 @@ export function renderLocalActivatePage(): string {
     padding: 10px 16px;
     background-color: var(--bg-panel);
     border-bottom: 1px solid var(--border-hairline);
+    flex-shrink: 0;
   }
   .win-dots { display: flex; align-items: center; gap: 7px; }
-  .win-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .win-dot { width: 10px; height: 10px; border-radius: 5px; }
   .win-dot.close { background-color: #EF4444; border: 1px solid #DC2626; }
   .win-dot.min { background-color: #F59E0B; border: 1px solid #D97706; }
   .win-dot.max { background-color: #10B981; border: 1px solid #059669; }
   .win-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); font-family: var(--font-mono); }
   .win-step-pill {
-    font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 6px;
     background-color: var(--status-online-soft); border: 1px solid var(--status-online-border); color: var(--status-online);
   }
-  .installer-content { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; }
+  /* Flush 2-column Flexbox body (Left Hero flush top/left/bottom, Right content padded) */
+  .installer-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    min-height: 575px;
+    background-color: var(--bg-root);
+  }
   .col-preview {
-    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
-    flex: 0 0 330px; padding: 14px; border-radius: 10px;
-    background-color: var(--bg-panel); border: 1px solid var(--border-hairline);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex: 0 0 340px;
+    min-height: 540px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background-color: var(--bg-root);
+    overflow: hidden;
   }
-  .creator-photo-wrap {
-    width: 100%; height: 290px; border-radius: 8px; overflow: hidden;
-    border: 1px solid var(--border-medium); background-color: var(--bg-input); flex-shrink: 0;
+  .creator-photo {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 15%;
+    display: block;
+    z-index: 0;
   }
-  .creator-photo { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
-  .creator-copy { display: flex; flex-direction: column; gap: 7px; }
-  .creator-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--text-primary); }
-  .creator-badge {
-    display: inline-flex; align-self: flex-start; padding: 3px 9px; border-radius: 999px;
-    background-color: var(--accent-amber-soft); border: 1px solid var(--accent-amber-border);
-    color: var(--accent-amber-hover); font-size: 10px; font-weight: 700;
+  .creator-amber-glow {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 180px;
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0.0) 100%);
+    z-index: 1;
+    pointer-events: none;
   }
-  .creator-slogan { font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+  .creator-grad-h {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(90deg, rgba(17, 18, 21, 0.0) 0%, rgba(17, 18, 21, 0.25) 56%, rgba(17, 18, 21, 0.92) 92%, #111215 100%);
+    z-index: 1;
+    pointer-events: none;
+  }
+  .creator-grad-v {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(180deg, rgba(17, 18, 21, 0.0) 36%, rgba(17, 18, 21, 0.78) 68%, rgba(17, 18, 21, 0.97) 90%, #111215 100%);
+    z-index: 1;
+    pointer-events: none;
+  }
+  .creator-copy {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 22px 22px 20px 22px;
+  }
+  .creator-credit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .creator-credit-bar {
+    width: 18px;
+    height: 2.5px;
+    background-color: var(--accent-amber);
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .creator-credit-text {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--accent-amber-hover);
+    text-transform: uppercase;
+  }
+  .creator-title {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #FFFFFF;
+    line-height: 1.18;
+  }
+  .creator-slogan {
+    font-size: 12px;
+    color: #D1D5DB;
+    line-height: 1.48;
+  }
   .preview-caption {
-    display: flex; align-items: center; justify-content: center; padding: 7px 10px;
-    border-radius: 6px; background-color: var(--bg-input); border: 1px solid var(--border-hairline);
-    font-size: 10.5px; font-weight: 600; color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background-color: rgba(22, 24, 29, 0.92);
+    border: 1px solid var(--border-medium);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #D1D5DB;
   }
-  .preview-caption strong { color: var(--text-primary); margin-left: 4px; }
-  .col-main { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; flex: 1 1 380px; min-width: 0; }
+  .col-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 11px;
+    flex: 1 1 400px;
+    min-width: 0;
+    padding: 18px 20px;
+    background-color: var(--bg-root);
+  }
   .welcome-banner {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px;
-    border-radius: 10px; background-color: var(--bg-panel); border: 1px solid var(--accent-amber-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    background-color: var(--bg-panel);
+    border: 1px solid var(--accent-amber-border);
   }
   .welcome-left { display: flex; align-items: center; gap: 10px; }
   .brand-logo {
-    display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px;
-    background: linear-gradient(135deg, #272B36 0%, #1A1D24 100%); border: 1px solid var(--border-medium); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 7px;
+    background-color: #1F232B; border: 1px solid var(--border-medium); flex-shrink: 0;
   }
-  .welcome-title { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+  .welcome-title { font-size: 14px; font-weight: 800; color: var(--text-primary); }
   .welcome-sub { font-size: 11px; color: var(--text-secondary); }
   .welcome-badge {
-    padding: 4px 10px; border-radius: 999px; background-color: var(--accent-amber-soft);
+    padding: 4px 10px; border-radius: 6px; background-color: var(--accent-amber-soft);
     border: 1px solid var(--accent-amber-border); color: var(--accent-amber-hover); font-size: 10px; font-weight: 700;
+    flex-shrink: 0;
   }
   .block-card {
-    display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 10px;
+    display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 8px;
     background-color: var(--bg-panel); border: 1px solid var(--border-hairline);
   }
   .block-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .block-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-primary); }
+  .block-title { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-primary); }
   .block-tag {
-    font-size: 9.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;
+    font-size: 9.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
     background-color: var(--bg-card); border: 1px solid var(--border-medium); color: var(--text-secondary);
   }
   .chk-row {
-    display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 8px;
+    display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 7px;
     background-color: var(--bg-card); border: 1px solid var(--border-hairline); cursor: pointer; font-size: 11.5px; font-weight: 600;
   }
   .chk-row input { width: 15px; height: 15px; accent-color: #F59E0B; }
@@ -145,18 +252,24 @@ export function renderLocalActivatePage(): string {
   .side-inputs { display: flex; gap: 10px; }
   .side-inputs .field-group { flex: 1; }
   .btn-cta-amber {
-    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px 16px;
-    border-radius: 8px; background: linear-gradient(180deg, #FBBF24 0%, #F59E0B 100%);
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px 16px;
+    border-radius: 7px; background: linear-gradient(180deg, #FBBF24 0%, #F59E0B 100%);
     color: #111215; font-size: 12.5px; font-weight: 800; letter-spacing: 0.03em;
   }
   .btn-cta-amber:disabled { opacity: 0.55; cursor: wait; }
+  .btn-secondary-dark {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px 14px;
+    border-radius: 7px; background-color: var(--bg-card); border: 1px solid var(--border-medium);
+    color: var(--text-primary); font-size: 12px; font-weight: 700;
+  }
+  .btn-secondary-dark:hover { border-color: var(--accent-amber); color: var(--accent-amber-hover); }
   .btn-activate {
     display: flex; align-items: center; justify-content: center; width: 100%; padding: 10px 14px;
     border-radius: 7px; background-color: var(--accent-amber-soft); border: 1px solid var(--accent-amber);
     color: var(--accent-amber-hover); font-size: 11.5px; font-weight: 700;
   }
-  .btn-activate:hover { background-color: rgba(245, 158, 11, 0.2); }
-  .box { padding: 10px 12px; border-radius: 8px; font-size: 11.5px; line-height: 1.45; }
+  .btn-activate:hover { background-color: rgba(245, 158, 11, 0.22); }
+  .box { padding: 10px 12px; border-radius: 7px; font-size: 11.5px; line-height: 1.45; }
   .ok { background-color: var(--status-online-soft); border: 1px solid var(--status-online-border); color: #A7F3D0; }
   .err { background-color: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45); color: #FECACA; }
   .info { background-color: var(--bg-input); border: 1px solid var(--border-medium); color: var(--text-secondary); }
@@ -177,22 +290,24 @@ export function renderLocalActivatePage(): string {
       </div>
 
       <div class="installer-content">
-        <!-- Coluna Esquerda: Card Hero do Criador -->
+        <!-- Coluna Esquerda: Foto do Criador em Degradê Contínuo (Sem Card / Sem Moldura) -->
         <div class="col-preview">
-          <div class="creator-photo-wrap">
-            <img class="creator-photo" src="/assets/creator-hero.jpg" alt="@rogerhenriqueofficial segurando notebook com Adobe Premiere Pro e DropCut">
-          </div>
+          <img class="creator-photo" src="/assets/creator-hero.jpg" alt="@rogerhenriqueofficial segurando notebook com Adobe Premiere Pro e DropCut">
+          <div class="creator-amber-glow"></div>
+          <div class="creator-grad-h"></div>
+          <div class="creator-grad-v"></div>
           <div class="creator-copy">
+            <div class="creator-credit-row">
+              <span class="creator-credit-bar"></span>
+              <span class="creator-credit-text">CRIADO POR @ROGERHENRIQUEOFFICIAL</span>
+            </div>
             <h2 class="creator-title">Bem-vindo ao DropCut!</h2>
-            <span class="creator-badge">Criado por @rogerhenriqueofficial</span>
             <p class="creator-slogan">Menos tempo decupando e sincronizando. Mais tempo entregando shows, DVDs e aftermovies épicos.</p>
-          </div>
-          <div class="preview-caption">
-            <span>Compatível com <strong>Premiere Pro • Windows &amp; Mac</strong></span>
+            <div class="preview-caption">Compatível com Premiere Pro • Windows &amp; Mac</div>
           </div>
         </div>
 
-        <!-- Coluna Direita: Packs & Ativação -->
+        <!-- Coluna Direita: Biblioteca & Packs Offline + Ativação + Abrir Premiere -->
         <div class="col-main">
           <div class="welcome-banner">
             <div class="welcome-left">
@@ -210,9 +325,35 @@ export function renderLocalActivatePage(): string {
             <span class="welcome-badge">Etapa 2 de 2</span>
           </div>
 
+          <div class="block-card">
+            <div class="block-header">
+              <span class="block-title">Bloco 1 — Biblioteca &amp; Packs Offline</span>
+              <span class="block-tag">Opcional</span>
+            </div>
+            <label class="chk-row">
+              <input id="chk-sfx" type="checkbox" checked>
+              <span>Instalar Pack de SFX Offline (Impactos, Risers, Fogos, CO2)</span>
+            </label>
+            <label class="chk-row">
+              <input id="chk-ov" type="checkbox">
+              <span>Gerar Overlays 1080p Offline locais</span>
+            </label>
+            <div class="side-inputs">
+              <div class="field-group">
+                <label class="field-label" for="dir-sfx">Minha Pasta de SFX (opcional)</label>
+                <input id="dir-sfx" class="text-input" type="text" placeholder="Ex: /Users/voce/DropCut/SFX">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="dir-ov">Minha Pasta de Overlays (opcional)</label>
+                <input id="dir-ov" class="text-input" type="text" placeholder="Ex: /Users/voce/DropCut/Overlays">
+              </div>
+            </div>
+            <button id="btn-save-packs" class="btn-secondary-dark" type="button">Salvar Preferências &amp; Preparar Biblioteca</button>
+          </div>
+
           <div id="view-login" class="block-card">
             <div class="block-header">
-              <span class="block-title">Ativação de Acesso</span>
+              <span class="block-title">Bloco 2 — Ativação de Acesso</span>
               <span class="block-tag">Beta 48h / Licença</span>
             </div>
             <div class="side-inputs">
@@ -230,30 +371,6 @@ export function renderLocalActivatePage(): string {
 
           <div id="view-active" class="hide" style="display:none;flex-direction:column;gap:10px;">
             <div class="box ok" id="active-summary"></div>
-
-            <div class="block-card">
-              <div class="block-header">
-                <span class="block-title">Bloco 1 — Biblioteca &amp; Packs Offline</span>
-                <span class="block-tag">Opcional</span>
-              </div>
-              <label class="chk-row">
-                <input id="chk-sfx" type="checkbox" checked>
-                <span>Instalar Pack de SFX Offline (Impactos, Risers, Fogos, CO2)</span>
-              </label>
-              <label class="chk-row">
-                <input id="chk-ov" type="checkbox">
-                <span>Gerar Overlays 1080p Offline locais</span>
-              </label>
-              <div class="field-group">
-                <label class="field-label" for="dir-sfx">Minha Pasta de SFX (opcional)</label>
-                <input id="dir-sfx" class="text-input" type="text" placeholder="Ex: /Users/voce/DropCut/SFX (ou deixe em branco)">
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="dir-ov">Minha Pasta de Overlays (opcional)</label>
-                <input id="dir-ov" class="text-input" type="text" placeholder="Ex: /Users/voce/DropCut/Overlays (ou deixe em branco)">
-              </div>
-              <button id="btn-save-packs" class="btn-cta-amber" type="button">SALVAR PREFERÊNCIAS &amp; PREPARAR BIBLIOTECA →</button>
-            </div>
 
             <div class="block-card">
               <div class="block-header">
@@ -275,11 +392,9 @@ export function renderLocalActivatePage(): string {
                 <button id="btn-fb" class="btn-activate" style="width:auto;padding:0 14px;" type="button">Enviar</button>
               </div>
             </div>
-
-            <div class="box info">
-              Abra o <b>Adobe Premiere Pro</b> e acesse <code>Janela → Extensões → DropCut</code>.
-            </div>
           </div>
+
+          <button id="btn-open-premiere" class="btn-cta-amber" type="button">ABRIR ADOBE PREMIERE PRO →</button>
 
           <div id="msg-box" class="box hide"></div>
         </div>
@@ -305,7 +420,7 @@ export function renderLocalActivatePage(): string {
       viewActive.style.display = "flex";
       viewActive.classList.remove("hide");
       var hrs = st.owner ? "Ilimitado (Dono)" : (Math.max(0, st.remainingMs || 0) / 3600000).toFixed(1) + "h restantes";
-      activeSummary.innerHTML = "✅ <b>DropCut v1.0 liberado neste computador!</b><br>Testador: <b>" +
+      activeSummary.innerHTML = "✅ <b>DropCut liberado neste computador!</b><br>Testador: <b>" +
         (st.testerLabel || st.testerName || st.code || "Beta") + "</b> &bull; Tempo restante: <b>" + hrs + "</b>";
     } else {
       viewLogin.classList.remove("hide");
@@ -350,7 +465,7 @@ export function renderLocalActivatePage(): string {
       if (!res.ok || !st.authenticated) {
         showMsg(st.error || "Código inválido ou expirado.", "err");
       } else {
-        showMsg("Ativado com sucesso! Configure seus packs abaixo ou abra o Premiere Pro.", "ok");
+        showMsg("Ativado com sucesso! Agora clique em ABRIR ADOBE PREMIERE PRO.", "ok");
         renderStatus(st);
       }
     } catch (e) {
@@ -383,9 +498,22 @@ export function renderLocalActivatePage(): string {
       });
       var out = await res.json();
       if (!res.ok || !out.ok) throw new Error(out.error || "Falha ao preparar packs.");
-      showMsg("✅ Biblioteca offline pronta! Agora basta abrir o Premiere Pro → Janela → Extensões → DropCut.", "ok");
+      showMsg("✅ Biblioteca offline pronta! Agora abra o Adobe Premiere Pro → Janela → Extensões → DropCut.", "ok");
     } catch (e) {
       showMsg("Erro ao preparar packs: " + (e.message || e), "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-open-premiere").addEventListener("click", async function() {
+    var btn = this;
+    btn.disabled = true;
+    try {
+      await fetch("/api/v1/beta/open-premiere", { method: "POST", headers: {"Content-Type": "application/json"}, body: "{}" });
+      showMsg("Abrindo Adobe Premiere Pro... Acesse Janela → Extensões → DropCut.", "ok");
+    } catch (e) {
+      showMsg("Abra o Adobe Premiere Pro manualmente e acesse Janela → Extensões → DropCut.", "info");
     } finally {
       btn.disabled = false;
     }
