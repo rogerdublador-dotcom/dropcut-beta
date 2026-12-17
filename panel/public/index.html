@@ -2931,7 +2931,7 @@
         </div>
         <div class="brand">
           <div style="display:flex;align-items:center;">
-            <span class="brand-title">DropCut <span id="btn-open-welcome-tour" role="button" tabindex="0" title="Ver Tour de Boas-vindas" style="font-size:10px;font-weight:600;color:#9CA3AF;cursor:pointer;">v1.2</span></span>
+            <span class="brand-title">DropCut <span id="btn-open-welcome-tour" role="button" tabindex="0" title="Ver Tour de Boas-vindas" style="font-size:10px;font-weight:600;color:#9CA3AF;cursor:pointer;">v1.3</span></span>
             <span class="brand-beta-pill">PRO</span>
           </div>
           <span class="brand-sub">@rogerhenriqueofficial</span>
@@ -5363,6 +5363,7 @@
         <span id="footer-last-log" class="footer-last-log">DropCut Studio pronto para edição.</span>
       </div>
       <div style="display:flex;align-items:center;flex-shrink:0;">
+        <span id="btn-open-account" class="footer-log-toggle" role="button" tabindex="0" title="Gerenciar conta, senha, logoff e desinstalação" style="margin-right:5px;border-color:rgba(16,185,129,0.35);background-color:rgba(16,185,129,0.10);color:#34D399;"><span id="account-btn-label">Conta</span></span>
         <span id="btn-open-update" class="footer-log-toggle" role="button" tabindex="0" title="Verificar e baixar atualizações do DropCut" style="margin-right:5px;border-color:rgba(245,158,11,0.35);background-color:rgba(245,158,11,0.10);color:#FBBF24;"><span id="update-btn-label">Update</span></span>
         <span id="btn-open-feedback" class="footer-log-toggle" role="button" tabindex="0" title="Enviar sugestão ou suporte direto para o criador" style="margin-right:5px;border-color:#333846;background-color:#1C1F26;color:#D1D5DB;"><span id="beta-timer-label">Suporte</span></span>
         <span id="footer-log-toggle" class="footer-log-toggle">Logs ▴</span>
@@ -5632,9 +5633,9 @@
       </div>
     </div>
 
-    <!-- 1. MODAL DE LOGIN / ATIVAÇÃO (PADRÃO STITCH UNIFICADO) -->
+    <!-- 1. MODAL DE LOGIN / ATIVAÇÃO POR E-MAIL (PADRÃO STITCH UNIFICADO) -->
     <div id="beta-gate-modal" class="modal-backdrop open" style="z-index:9990;">
-      <div class="modal-card success" style="border-color:#333846;background-color:#111215;max-width:365px;">
+      <div class="modal-card success" style="border-color:#333846;background-color:#111215;max-width:375px;">
         <div class="modal-head">
           <div class="modal-ico">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
@@ -5643,40 +5644,118 @@
             </svg>
           </div>
           <div>
-            <div class="modal-title" id="beta-gate-title">Ativar Licença DropCut Studio</div>
-            <div style="font-size:10px;color:#6B7280;font-weight:600;">DropCut Studio • by @rogerhenriqueofficial</div>
+            <div class="modal-title" id="beta-gate-title">Entrar no DropCut Studio</div>
+            <div style="font-size:10px;color:#6B7280;font-weight:600;">DropCut Studio v1.3 • by @rogerhenriqueofficial</div>
           </div>
         </div>
 
-        <div id="beta-gate-intro" class="modal-body" style="margin-bottom:9px;">
-          Obrigado por adquirir o <b>DropCut Studio (Windows &amp; Mac)</b>! Insira seu nome e chave de licença oficial para liberar todos os recursos neste computador.
+        <div id="beta-gate-intro" class="modal-body" style="margin-bottom:8px;">
+          Entre com o mesmo <b>e-mail da compra</b> e sua senha para liberar todos os recursos neste computador (<b>1 PC ativo por licença</b>).
         </div>
 
         <div id="beta-gate-expired-box" class="source-banner warn" style="display:none;white-space:normal;line-height:1.4;margin-bottom:9px;">
-          Sua licença atual do DropCut Studio expirou ou foi desativada. Entre em contato com o suporte abaixo para renovar ou liberar em um novo computador.
+          Sua licença do DropCut Studio foi encerrada ou desativada. Fale com o suporte ou entre novamente com seu e-mail.
         </div>
 
         <div id="beta-gate-form" style="display:flex;flex-direction:column;">
-          <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">Seu Nome / @</div>
-          <input id="beta-in-name" type="text" class="session-select" placeholder="@rogerhenriqueofficial" style="margin-bottom:8px;font-size:11.5px;" />
+          <div class="split-tl-row" style="margin-bottom:9px;">
+            <div id="beta-tab-login" class="split-tl-btn active" role="button" tabindex="0" style="flex:1;margin-right:6px;border-color:#F59E0B;color:#FBBF24;background-color:#1C1F26;">
+              <span>E-mail e Senha</span>
+            </div>
+            <div id="beta-tab-reset" class="split-tl-btn" role="button" tabindex="0" style="flex:1;background-color:#16181D;color:#9CA3AF;">
+              <span>1º Acesso / Senha</span>
+            </div>
+          </div>
 
-          <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">Código de Acesso</div>
-          <input id="beta-in-code" type="text" class="session-select" placeholder="DCUT-9284-PRO-2026" style="margin-bottom:9px;font-size:11.5px;font-family:'Cascadia Code',Consolas,monospace;" />
+          <div id="beta-panel-login" style="display:flex;flex-direction:column;">
+            <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">E-mail da Compra</div>
+            <input id="beta-in-name" type="email" class="session-select" placeholder="seuemail@gmail.com" style="margin-bottom:8px;font-size:11.5px;" />
+
+            <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">Senha</div>
+            <input id="beta-in-code" type="password" class="session-select" placeholder="Digite sua senha" style="margin-bottom:8px;font-size:11.5px;" />
+
+            <div id="btn-beta-activate" class="btn-primary" role="button" tabindex="0" style="margin-bottom:7px;">
+              <span>Entrar no DropCut Studio</span>
+            </div>
+          </div>
+
+          <div id="beta-panel-reset" style="display:none;flex-direction:column;">
+            <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">E-mail cadastrado na compra</div>
+            <div style="display:flex;align-items:center;margin-bottom:8px;">
+              <input id="beta-reset-email" type="email" class="session-select" placeholder="seuemail@gmail.com" style="flex:1;margin-right:6px;font-size:11.5px;" />
+              <div id="btn-beta-send-code" class="split-tl-btn" role="button" tabindex="0" style="flex:0.55;margin-bottom:0;border-color:#F59E0B;color:#FBBF24;">
+                <span>Enviar Código</span>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;margin-bottom:8px;">
+              <input id="beta-reset-code" type="text" class="session-select" placeholder="Código 6 dígitos" style="flex:0.9;margin-right:6px;font-size:11.5px;" />
+              <input id="beta-reset-newpass" type="password" class="session-select" placeholder="Nova senha (6+)" style="flex:1.1;font-size:11.5px;" />
+            </div>
+
+            <div id="btn-beta-reset-submit" class="btn-primary" role="button" tabindex="0" style="margin-bottom:7px;">
+              <span>Definir Senha e Entrar</span>
+            </div>
+          </div>
 
           <div id="beta-gate-err" style="display:none;font-size:10.5px;color:#FCA5A5;margin-bottom:8px;line-height:1.35;"></div>
-
-          <div id="btn-beta-activate" class="btn-primary" role="button" tabindex="0" style="margin-bottom:7px;">
-            <span>Entrar no DropCut</span>
-          </div>
         </div>
 
         <div class="split-tl-row" style="margin-bottom:0;">
-          <div id="btn-beta-retry-engine" class="split-tl-btn" role="button" tabindex="0" style="flex:1;background-color:#1C1F26;border-color:#333846;color:#9CA3AF;">
+          <div id="btn-beta-retry-engine" class="split-tl-btn" role="button" tabindex="0" style="flex:1;background-color:#1C1F26;border-color:#333846;color:#9CA3AF;margin-right:6px;">
             <span>Reconectar Motor</span>
           </div>
           <div id="btn-beta-lock-feedback" class="split-tl-btn" role="button" tabindex="0" style="flex:1;background-color:#1C1F26;border-color:#333846;color:#FBBF24;">
-            <span>Enviar Feedback</span>
+            <span>Suporte</span>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1B. MODAL DE CONTA, LOGOFF, SENHA & DESINSTALAÇÃO -->
+    <div id="account-modal" class="modal-backdrop" style="z-index:9993;">
+      <div class="modal-card success" style="border-color:#333846;background-color:#111215;max-width:375px;">
+        <div class="modal-head">
+          <div class="modal-ico" style="background:rgba(16,185,129,0.12);border-color:rgba(16,185,129,0.42);">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="modal-title">Minha Conta DropCut Studio</div>
+            <div id="acc-plan" style="font-size:10px;color:#34D399;font-weight:700;">Licença Ativa</div>
+          </div>
+        </div>
+
+        <div class="modal-path-box" style="margin-bottom:8px;line-height:1.45;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+          <div><b>E-mail:</b> <span id="acc-email">—</span></div>
+          <div><b>Computador Atual:</b> <span id="acc-device">—</span></div>
+          <div style="font-size:10px;color:#FDE68A;margin-top:3px;">Segurança ativa: 1 computador conectado por vez.</div>
+        </div>
+
+        <div style="font-size:10.5px;color:#9CA3AF;font-weight:600;margin-bottom:4px;">Alterar Senha da Conta</div>
+        <div style="display:flex;align-items:center;margin-bottom:7px;">
+          <input id="acc-cur-pass" type="password" class="session-select" placeholder="Senha atual" style="flex:1;margin-right:6px;font-size:11px;" />
+          <input id="acc-new-pass" type="password" class="session-select" placeholder="Nova senha (6+)" style="flex:1;font-size:11px;" />
+        </div>
+        <div id="btn-acc-change-pass" class="split-tl-btn" role="button" tabindex="0" style="margin-bottom:8px;background-color:#1C1F26;border-color:rgba(245,158,11,0.4);color:#FBBF24;">
+          <span>Atualizar Senha</span>
+        </div>
+
+        <div id="acc-status" style="display:none;font-size:10.5px;margin-bottom:8px;line-height:1.35;"></div>
+
+        <div class="split-tl-row" style="margin-bottom:7px;">
+          <div id="btn-acc-logout" class="btn-primary" role="button" tabindex="0" style="flex:1;margin-bottom:0;margin-right:6px;background-color:#B45309;">
+            <span>Deslogar Conta (Logoff)</span>
+          </div>
+          <div id="btn-acc-close" class="split-tl-btn" role="button" tabindex="0" style="flex:0.48;background-color:#1C1F26;">
+            <span>Fechar</span>
+          </div>
+        </div>
+
+        <div id="btn-acc-uninstall" class="split-tl-btn danger" role="button" tabindex="0" style="margin-bottom:0;background-color:rgba(239,68,68,0.10);border-color:rgba(239,68,68,0.38);color:#FCA5A5;">
+          <span>Desinstalar DropCut deste computador</span>
         </div>
       </div>
     </div>

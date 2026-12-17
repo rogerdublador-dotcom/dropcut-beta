@@ -46,6 +46,8 @@ for sub in bin luts models premiere presets sfx; do
   fi
 done
 [ -f "$ROOT/engine/assets/creator-hero.jpg" ] && cp "$ROOT/engine/assets/creator-hero.jpg" "$APP_DIR/Contents/Resources/payload/engine/assets/creator-hero.jpg" || true
+[ -f "$ROOT/scripts/assets/panel-preview.png" ] && cp "$ROOT/scripts/assets/panel-preview.png" "$APP_DIR/Contents/Resources/payload/engine/assets/panel-preview.png" || true
+[ -f "$ROOT/scripts/assets/dropcut-icon-256.png" ] && cp "$ROOT/scripts/assets/dropcut-icon-256.png" "$APP_DIR/Contents/Resources/payload/engine/assets/dropcut-icon-256.png" || true
 rm -f "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp.exe"
 
 echo "[3/5] Baixando Node.js portátil e yt-dlp universal para macOS..."
@@ -60,7 +62,7 @@ chmod +x "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp"
 
 cp "$RELEASES_DIR/DropCut-Premiere.ccx" "$APP_DIR/Contents/Resources/payload/DropCut-Premiere.ccx"
 
-echo "[4/5] Montando Install DropCut Studio.app (v1.2 • @rogerhenriqueofficial)..."
+echo "[4/5] Montando Install DropCut Studio.app (v1.3 • @rogerhenriqueofficial)..."
 mkdir -p "$APP_DIR/Contents/Resources"
 ICON_PNG="$ROOT/scripts/assets/dropcut-icon-256.png"
 if [ -f "$ICON_PNG" ] && command -v iconutil >/dev/null 2>&1; then
@@ -94,7 +96,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.2.0</string>
+  <string>1.3.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>LSMinimumSystemVersion</key>
@@ -154,9 +156,9 @@ RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 
-trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Studio v1.2 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Studio v1.2 — Erro\"" || true' ERR
+trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Studio v1.3 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Studio v1.3 — Erro\"" || true' ERR
 
-osascript -e 'display notification "Instalando DropCut Studio v1.2 e plugin Premiere Pro..." with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
+osascript -e 'display notification "Preparando DropCut Studio v1.3 e abrindo tela de login..." with title "DropCut Studio v1.3 by @rogerhenriqueofficial"' || true
 
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
@@ -172,24 +174,23 @@ chmod +x "$DEST/bin/node"
 # Remove quarantine attributes on macOS so ffmpeg/onnxruntime run smoothly
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 
-# 1) Silent Premiere UXP install via Adobe UnifiedPluginInstallerAgent
-UPIA="/Library/Application Support/Adobe/Adobe Desktop Common/RemoteComponents/UPI/UnifiedPluginInstallerAgent/UnifiedPluginInstallerAgent.app/Contents/MacOS/UnifiedPluginInstallerAgent"
-if [ -x "$UPIA" ]; then
-  "$UPIA" --install "$DEST/DropCut-Premiere.ccx" >/dev/null 2>&1 || true
-fi
-
-# 2) Guaranteed direct UXP deployment + premierepro.json registration (zero extra clicks)
-UXP_EXT="$HOME/Library/Application Support/Adobe/UXP/Plugins/External/com.dropcut.premiere_0.1.0"
-UXP_INFO_DIR="$HOME/Library/Application Support/Adobe/UXP/PluginsInfo/v1"
-UXP_INFO_FILE="$UXP_INFO_DIR/premierepro.json"
-mkdir -p "$UXP_EXT" "$UXP_INFO_DIR"
-unzip -oq "$DEST/DropCut-Premiere.ccx" -d "$UXP_EXT"
-"$DEST/bin/node" -e '
+if [ "$SILENT_UPDATE" = "1" ]; then
+  # Silent in-place upgrade preserves account session & updates Premiere UXP directly
+  UPIA="/Library/Application Support/Adobe/Adobe Desktop Common/RemoteComponents/UPI/UnifiedPluginInstallerAgent/UnifiedPluginInstallerAgent.app/Contents/MacOS/UnifiedPluginInstallerAgent"
+  if [ -x "$UPIA" ]; then
+    "$UPIA" --install "$DEST/DropCut-Premiere.ccx" >/dev/null 2>&1 || true
+  fi
+  UXP_EXT="$HOME/Library/Application Support/Adobe/UXP/Plugins/External/com.dropcut.premiere_0.1.0"
+  UXP_INFO_DIR="$HOME/Library/Application Support/Adobe/UXP/PluginsInfo/v1"
+  UXP_INFO_FILE="$UXP_INFO_DIR/premierepro.json"
+  mkdir -p "$UXP_EXT" "$UXP_INFO_DIR"
+  unzip -oq "$DEST/DropCut-Premiere.ccx" -d "$UXP_EXT"
+  "$DEST/bin/node" -e '
 const fs = require("fs");
 const p = process.argv[1];
 const entry = {
   hostMinVersion: "25.2.0",
-  name: "DropCut — Event & Aftermovie Studio",
+  name: "DropCut Studio — Event & Aftermovie IA",
   path: "$localPlugins/External/com.dropcut.premiere_0.1.0",
   pluginId: "com.dropcut.premiere",
   status: "enabled",
@@ -208,6 +209,7 @@ if (!doc.plugins.some((x) => x && x.pluginId === entry.pluginId)) {
   fs.writeFileSync(p, JSON.stringify(doc));
 }
 ' "$UXP_INFO_FILE"
+fi
 
 cat > "$LAUNCH_PLIST" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -262,7 +264,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.2.0</string>
+  <string>1.3.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -292,9 +294,8 @@ done
 
 trap - ERR
 if [ "$SILENT_UPDATE" = "1" ]; then
-  osascript -e 'display dialog "DropCut Studio v1.2 atualizado com sucesso (sem precisar desinstalar)!\n\nSua licença e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
+  osascript -e 'display dialog "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\n\nSua conta e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Studio v1.3 by @rogerhenriqueofficial"' || true
 else
-  osascript -e 'display dialog "DropCut Studio v1.2 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Ativação e Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Studio)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
   open "http://127.0.0.1:48720/activate"
 fi
 EOF

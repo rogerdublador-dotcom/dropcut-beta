@@ -927,8 +927,13 @@ export interface BetaStatusResponse {
   configuredRemote: boolean;
   authenticated: boolean;
   expired: boolean;
+  kicked?: boolean;
   owner: boolean;
+  email?: string;
   code?: string;
+  deviceName?: string;
+  plan?: string;
+  lifetimeNumber?: number | null;
   testerName?: string;
   testerLabel?: string;
   platform: string;
@@ -941,12 +946,14 @@ export interface BetaStatusResponse {
 
 export async function getBetaStatusOnEngine(): Promise<BetaStatusResponse> {
   const res = await fetch(`${ENGINE_BASE_URL}/api/v1/beta/status`);
-  if (!res.ok) throw new Error(`HTTP ${res.status} ao verificar licença Beta.`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} ao verificar licença.`);
   return (await res.json()) as BetaStatusResponse;
 }
 
 export async function activateBetaCodeOnEngine(payload: {
-  code: string;
+  email?: string;
+  password?: string;
+  code?: string;
   testerName?: string;
 }): Promise<BetaStatusResponse> {
   const res = await fetch(`${ENGINE_BASE_URL}/api/v1/beta/activate`, {
@@ -955,6 +962,31 @@ export async function activateBetaCodeOnEngine(payload: {
     body: JSON.stringify(payload),
   });
   return (await res.json()) as BetaStatusResponse;
+}
+
+export async function logoutBetaOnEngine(): Promise<{ ok: boolean; remoteCleared: boolean }> {
+  return postJson<{ ok: boolean; remoteCleared: boolean }>("/api/v1/beta/logout", {});
+}
+
+export async function requestResetCodeOnEngine(email: string): Promise<{
+  ok: boolean;
+  emailSent?: boolean;
+  message: string;
+}> {
+  return postJson<{ ok: boolean; emailSent?: boolean; message: string }>("/api/v1/beta/request-code", { email });
+}
+
+export async function resetPasswordOnEngine(payload: {
+  email: string;
+  code?: string;
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return postJson<{ ok: boolean; message: string }>("/api/v1/beta/reset-password", payload);
+}
+
+export async function uninstallDropCutOnEngine(): Promise<{ ok: boolean; removed: string[]; message: string }> {
+  return postJson<{ ok: boolean; removed: string[]; message: string }>("/api/v1/beta/uninstall", {});
 }
 
 export async function submitBetaFeedbackOnEngine(payload: {

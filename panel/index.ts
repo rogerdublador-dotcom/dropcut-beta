@@ -77,6 +77,7 @@ import {
   listLutsOnEngine,
   listOverlaysOnEngine,
   listSfxOnEngine,
+  logoutBetaOnEngine,
   playerGetStatus,
   playerLoad,
   playerPause,
@@ -87,6 +88,8 @@ import {
   playerStop,
   prepareOverlayOnEngine,
   processAudioFxOnEngine,
+  requestResetCodeOnEngine,
+  resetPasswordOnEngine,
   saveLibraryPrefsOnEngine,
   scanRotateFolderOnEngine,
   startDownloadOnEngine,
@@ -94,6 +97,7 @@ import {
   startRotateBatchOnEngine,
   startStemsJob,
   submitBetaFeedbackOnEngine,
+  uninstallDropCutOnEngine,
   type AudioFxPresetId,
   type BetaStatusResponse,
   type BestPartCandidate,
@@ -7566,42 +7570,56 @@ function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false):
   const formEl = $("beta-gate-form");
   const errEl = $("beta-gate-err");
   const timerLbl = $("beta-timer-label");
+  const accBtnLbl = $("account-btn-label");
 
   if (engineOffline || !st) {
     gate.classList.add("open");
-    titleEl.textContent = "Bem-vindo ao DropCut Studio!";
+    titleEl.textContent = "Entrar no DropCut Studio";
     introEl.style.display = "block";
     expBox.style.display = "none";
-    formEl.style.display = "block";
+    formEl.style.display = "flex";
     errEl.style.display = "block";
-    errEl.textContent = "Inicie ou reconecte o DropCut Engine para validar sua licença neste computador.";
+    errEl.textContent = "Inicie ou reconecte o DropCut Engine para validar sua conta neste computador.";
     timerLbl.textContent = "Suporte";
+    accBtnLbl.textContent = "Conta";
     return;
   }
 
-  if (st.authenticated && !st.expired) {
+  if (st.authenticated && !st.expired && !st.kicked) {
     gate.classList.remove("open");
     errEl.style.display = "none";
-    timerLbl.textContent = st.owner ? "Criador (PRO)" : `Licença (${formatBetaRemaining(st.remainingMs)})`;
-    $("beta-fb-meta").textContent = `${st.testerName || st.testerLabel || "Cliente PRO"} • ${st.platform}`;
+    const planLabel = st.owner
+      ? "Criador (PRO)"
+      : st.lifetimeNumber
+        ? `Vitalício #${String(st.lifetimeNumber).padStart(3, "0")}/300`
+        : formatBetaRemaining(st.remainingMs);
+    timerLbl.textContent = st.owner ? "Criador" : "Suporte";
+    accBtnLbl.textContent = st.owner ? "Criador" : st.email ? st.email.split("@")[0].slice(0, 14) : "Conta";
+    $("beta-fb-meta").textContent = `${st.email || st.testerName || st.testerLabel || "Cliente PRO"} • ${st.platform}`;
+    $("acc-email").textContent = st.email || st.testerLabel || st.testerName || "Conta Ativa";
+    $("acc-plan").textContent = planLabel;
+    $("acc-device").textContent = `${st.deviceName || "Este PC"} (${st.platform})`;
     void maybeShowWelcomeTourOnFirstRun();
     return;
   }
 
+  $("account-modal").classList.remove("open");
   gate.classList.add("open");
-  timerLbl.textContent = st.expired ? "Expirado" : "Suporte";
+  timerLbl.textContent = st.expired ? "Encerrada" : "Suporte";
+  accBtnLbl.textContent = "Login";
 
-  if (st.expired) {
-    titleEl.textContent = "Licença Expirada";
+  if (st.expired && !st.kicked) {
+    titleEl.textContent = "Licença Desativada";
     introEl.style.display = "none";
     expBox.style.display = "block";
-    formEl.style.display = "none";
-    errEl.style.display = "none";
+    formEl.style.display = "flex";
+    errEl.style.display = st.error ? "block" : "none";
+    errEl.textContent = st.error || "";
   } else {
-    titleEl.textContent = "Bem-vindo ao DropCut Studio!";
+    titleEl.textContent = st.kicked ? "Sessão Ativada em Outro PC" : "Entrar no DropCut Studio";
     introEl.style.display = "block";
     expBox.style.display = "none";
-    formEl.style.display = "block";
+    formEl.style.display = "flex";
     if (st.error) {
       errEl.style.display = "block";
       errEl.textContent = st.error;
@@ -7755,25 +7773,192 @@ function setupBetaModals(): void {
     }
   });
 
+  const setBetaAuthTab = (resetMode: boolean) => {
+    $("beta-panel-login").style.display = resetMode ? "none" : "flex";
+    $("beta-panel-reset").style.display = resetMode ? "flex" : "none";
+    const tabLogin = $("beta-tab-login");
+    const tabReset = $("beta-tab-reset");
+    tabLogin.style.borderColor = resetMode ? "#272B35" : "#F59E0B";
+    tabLogin.style.color = resetMode ? "#9CA3AF" : "#FBBF24";
+    tabReset.style.borderColor = resetMode ? "#F59E0B" : "#272B35";
+    tabReset.style.color = resetMode ? "#FBBF24" : "#9CA3AF";
+    $("beta-gate-err").style.display = "none";
+  };
+
+  $("beta-tab-login").addEventListener("click", () => setBetaAuthTab(false));
+  $("beta-tab-reset").addEventListener("click", () => setBetaAuthTab(true));
+
   $("btn-beta-activate").addEventListener("click", async () => {
-    const nameVal = ($("beta-in-name") as HTMLInputElement).value.trim();
-    const codeVal = ($("beta-in-code") as HTMLInputElement).value.trim();
+    const emailVal = ($("beta-in-name") as HTMLInputElement).value.trim();
+    const passVal = ($("beta-in-code") as HTMLInputElement).value;
     const errEl = $("beta-gate-err");
     try {
-      setGlobalLoader(true, "Validando chave de licença...", 55);
-      const st = await activateBetaCodeOnEngine({ code: codeVal, testerName: nameVal });
+      setGlobalLoader(true, "Autenticando conta DropCut Studio...", 55);
+      const st = await activateBetaCodeOnEngine({ email: emailVal, password: passVal });
       setGlobalLoader(false);
       applyBetaUiState(st, false);
       if (st.authenticated) {
-        logMsg(`DropCut Studio ativado para ${st.testerName || st.code} (${formatBetaRemaining(st.remainingMs)}).`, "ok");
+        logMsg(`DropCut Studio conectado para ${st.email || st.testerLabel || "Conta Ativa"} (${st.deviceName || st.platform}).`, "ok");
       } else {
         errEl.style.display = "block";
-        errEl.textContent = st.error || "Chave de licença inválida, expirada ou vinculada a outro computador.";
+        errEl.style.color = "#FCA5A5";
+        errEl.textContent = st.error || "E-mail ou senha incorretos.";
       }
     } catch (err) {
       setGlobalLoader(false);
       errEl.style.display = "block";
+      errEl.style.color = "#FCA5A5";
       errEl.textContent = err instanceof Error ? err.message : "Erro ao validar no motor local.";
+    }
+  });
+
+  $("btn-beta-send-code").addEventListener("click", async () => {
+    const email = ($("beta-reset-email") as HTMLInputElement).value.trim();
+    const errEl = $("beta-gate-err");
+    try {
+      setGlobalLoader(true, "Enviando código para seu e-mail...", 50);
+      const out = await requestResetCodeOnEngine(email);
+      setGlobalLoader(false);
+      errEl.style.display = "block";
+      errEl.style.color = "#34D399";
+      errEl.textContent = out.message || "Código enviado! Verifique seu e-mail.";
+    } catch (err) {
+      setGlobalLoader(false);
+      errEl.style.display = "block";
+      errEl.style.color = "#FCA5A5";
+      errEl.textContent = err instanceof Error ? err.message : "Erro ao enviar código.";
+    }
+  });
+
+  $("btn-beta-reset-submit").addEventListener("click", async () => {
+    const email = ($("beta-reset-email") as HTMLInputElement).value.trim();
+    const code = ($("beta-reset-code") as HTMLInputElement).value.trim();
+    const newPassword = ($("beta-reset-newpass") as HTMLInputElement).value;
+    const errEl = $("beta-gate-err");
+    try {
+      setGlobalLoader(true, "Salvando nova senha e entrando...", 55);
+      await resetPasswordOnEngine({ email, code, newPassword });
+      const st = await activateBetaCodeOnEngine({ email, password: newPassword });
+      setGlobalLoader(false);
+      applyBetaUiState(st, false);
+      if (st.authenticated) {
+        logMsg(`Senha definida e conta conectada (${st.email}).`, "ok");
+      } else {
+        setBetaAuthTab(false);
+        ($("beta-in-name") as HTMLInputElement).value = email;
+        errEl.style.display = "block";
+        errEl.style.color = "#34D399";
+        errEl.textContent = "Senha salva! Agora entre com sua senha.";
+      }
+    } catch (err) {
+      setGlobalLoader(false);
+      errEl.style.display = "block";
+      errEl.style.color = "#FCA5A5";
+      errEl.textContent = err instanceof Error ? err.message : "Erro ao redefinir senha.";
+    }
+  });
+
+  // Account modal (Logoff, Change Password, Uninstall)
+  let uninstallConfirmStep = false;
+  const resetUninstallBtn = () => {
+    uninstallConfirmStep = false;
+    $("btn-acc-uninstall").innerHTML = "<span>Desinstalar DropCut deste computador</span>";
+  };
+
+  $("btn-open-account").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    $("acc-status").style.display = "none";
+    ($("acc-cur-pass") as HTMLInputElement).value = "";
+    ($("acc-new-pass") as HTMLInputElement).value = "";
+    resetUninstallBtn();
+    $("account-modal").classList.add("open");
+  });
+
+  $("btn-acc-close").addEventListener("click", () => {
+    resetUninstallBtn();
+    $("account-modal").classList.remove("open");
+  });
+
+  $("btn-acc-change-pass").addEventListener("click", async () => {
+    const email = activeBetaStatus?.email || "";
+    const currentPassword = ($("acc-cur-pass") as HTMLInputElement).value;
+    const newPassword = ($("acc-new-pass") as HTMLInputElement).value;
+    const statusEl = $("acc-status");
+    if (!email) {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#FCA5A5";
+      statusEl.textContent = "Alteração de senha disponível apenas para contas por e-mail.";
+      return;
+    }
+    try {
+      setGlobalLoader(true, "Atualizando senha da conta...", 60);
+      const out = await resetPasswordOnEngine({ email, currentPassword, newPassword });
+      setGlobalLoader(false);
+      ($("acc-cur-pass") as HTMLInputElement).value = "";
+      ($("acc-new-pass") as HTMLInputElement).value = "";
+      statusEl.style.display = "block";
+      statusEl.style.color = "#34D399";
+      statusEl.textContent = `✓ ${out.message}`;
+    } catch (err) {
+      setGlobalLoader(false);
+      statusEl.style.display = "block";
+      statusEl.style.color = "#FCA5A5";
+      statusEl.textContent = err instanceof Error ? err.message : "Erro ao atualizar senha.";
+    }
+  });
+
+  $("btn-acc-logout").addEventListener("click", async () => {
+    const statusEl = $("acc-status");
+    try {
+      setGlobalLoader(true, "Deslogando conta deste computador...", 60);
+      await logoutBetaOnEngine();
+      setGlobalLoader(false);
+      $("account-modal").classList.remove("open");
+      applyBetaUiState(
+        {
+          ok: true,
+          configuredRemote: true,
+          authenticated: false,
+          expired: false,
+          kicked: false,
+          owner: false,
+          platform: activeBetaStatus?.platform || "win32",
+          machineId: activeBetaStatus?.machineId || "",
+          remainingMs: 0,
+        },
+        false
+      );
+      logMsg("Você saiu da sua conta DropCut Studio neste computador.", "ok");
+    } catch (err) {
+      setGlobalLoader(false);
+      statusEl.style.display = "block";
+      statusEl.style.color = "#FCA5A5";
+      statusEl.textContent = err instanceof Error ? err.message : "Erro ao deslogar.";
+    }
+  });
+
+  $("btn-acc-uninstall").addEventListener("click", async () => {
+    const statusEl = $("acc-status");
+    if (!uninstallConfirmStep) {
+      uninstallConfirmStep = true;
+      $("btn-acc-uninstall").innerHTML = "<span>⚠ Clique novamente para CONFIRMAR Desinstalação</span>";
+      return;
+    }
+    try {
+      setGlobalLoader(true, "Desinstalando DropCut Studio deste computador...", 75);
+      const res = await uninstallDropCutOnEngine();
+      setGlobalLoader(false);
+      resetUninstallBtn();
+      statusEl.style.display = "block";
+      statusEl.style.color = "#34D399";
+      statusEl.textContent = `✓ ${res.message}`;
+      logMsg(res.message, "ok");
+    } catch (err) {
+      setGlobalLoader(false);
+      resetUninstallBtn();
+      statusEl.style.display = "block";
+      statusEl.style.color = "#FCA5A5";
+      statusEl.textContent = err instanceof Error ? err.message : "Erro ao desinstalar.";
     }
   });
 
@@ -7890,7 +8075,7 @@ window.addEventListener("load", () => {
 
   setInterval(() => {
     void refreshBetaGate();
-  }, 60000);
+  }, 15000);
 
   setInterval(() => {
     if (playerState.isPlaying) {

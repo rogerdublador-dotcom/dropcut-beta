@@ -102,8 +102,13 @@ import {
   ensureBetaAuthorizedFast,
   getBetaStatus,
   getLibraryPrefs,
+  installPremierePluginFromEngine,
+  logoutBetaSession,
+  requestEmailResetCode,
+  resetAccountPassword,
   saveLibraryPrefs,
   submitBetaFeedback,
+  uninstallDropCutLocal,
 } from "./beta/betaClient.js";
 
 const PORT = Number(process.env.DROPCUT_PORT || 48720);
@@ -286,27 +291,34 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === "GET" && urlPath === "/assets/creator-hero.jpg") {
-      const heroCandidates = [
-        path.resolve(__dirname, "..", "assets", "creator-hero.jpg"),
-        path.resolve(__dirname, "..", "..", "scripts", "assets", "creator-hero.jpg"),
+    if (
+      req.method === "GET" &&
+      (urlPath === "/assets/creator-hero.jpg" ||
+        urlPath === "/assets/panel-preview.png" ||
+        urlPath === "/assets/dropcut-icon-256.png")
+    ) {
+      const fileName = path.basename(urlPath);
+      const contentType = fileName.endsWith(".png") ? "image/png" : "image/jpeg";
+      const candidates = [
+        path.resolve(__dirname, "..", "assets", fileName),
+        path.resolve(__dirname, "..", "..", "scripts", "assets", fileName),
       ];
-      for (const hp of heroCandidates) {
+      for (const fp of candidates) {
         try {
-          await access(hp);
-          const st = await stat(hp);
+          await access(fp);
+          const st = await stat(fp);
           res.writeHead(200, {
-            "Content-Type": "image/jpeg",
+            "Content-Type": contentType,
             "Content-Length": String(st.size),
             "Cache-Control": "public, max-age=86400",
           });
-          createReadStream(hp).pipe(res);
+          createReadStream(fp).pipe(res);
           return;
         } catch {
           // try next
         }
       }
-      sendJson(res, 404, { error: "Hero asset not found" });
+      sendJson(res, 404, { error: `Asset ${fileName} not found` });
       return;
     }
 
@@ -327,12 +339,56 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && urlPath === "/api/v1/beta/activate") {
-      const body = await readJsonBody<{ code?: string; testerName?: string }>(req);
+      const body = await readJsonBody<{ email?: string; password?: string; code?: string; testerName?: string }>(req);
       const st = await activateBetaCode({
+        email: body.email || "",
+        password: body.password || "",
         code: body.code || "",
         testerName: body.testerName,
       });
       sendJson(res, st.ok ? 200 : st.expired ? 403 : 400, st);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/logout") {
+      const out = await logoutBetaSession();
+      sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/request-code") {
+      const body = await readJsonBody<{ email?: string }>(req);
+      const out = await requestEmailResetCode(body.email || "");
+      sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/reset-password") {
+      const body = await readJsonBody<{
+        email?: string;
+        code?: string;
+        currentPassword?: string;
+        newPassword?: string;
+      }>(req);
+      const out = await resetAccountPassword({
+        email: body.email || "",
+        code: body.code,
+        currentPassword: body.currentPassword,
+        newPassword: body.newPassword || "",
+      });
+      sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/install-premiere-plugin") {
+      const out = await installPremierePluginFromEngine();
+      sendJson(res, 200, out);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/v1/beta/uninstall") {
+      const out = await uninstallDropCutLocal();
+      sendJson(res, 200, out);
       return;
     }
 
@@ -437,9 +493,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     const betaGate = await ensureBetaAuthorizedFast();
-    if (!betaGate.authenticated || betaGate.expired) {
+    if (!betaGate.authenticated || betaGate.expired || betaGate.kicked) {
       sendJson(res, 403, {
-        error: betaGate.error || "Acesso Beta não ativado ou expirado (48h). Faça login no plugin.",
+        error:
+          betaGate.error ||
+          "Acesso não autorizado ou sessão ativa em outro computador. Faça login com seu e-mail no DropCut.",
       });
       return;
     }

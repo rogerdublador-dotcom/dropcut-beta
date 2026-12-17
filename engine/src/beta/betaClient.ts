@@ -1,19 +1,20 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { createWriteStream, existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-export const CURRENT_PLUGIN_VERSION = "1.2.0";
+export const CURRENT_PLUGIN_VERSION = "1.3.0";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
-const LOCAL_HMAC_SECRET = "DropCut_RHFilmes_Beta_2026_v2";
+const LOCAL_HMAC_SECRET = "DropCut_RHFilmes_Beta_2026_v3";
 const MAX_OFFLINE_GRACE_MS = 2 * 60 * 60 * 1000;
+const AUTH_CACHE_TTL_MS = 15_000;
 
 // Used ONLY when betaApiUrl is empty (local development on owner's PC)
 const DEV_LOCAL_KEYS = new Map<string, { label: string; owner?: boolean }>([
@@ -32,7 +33,12 @@ interface BetaConfig {
 }
 
 interface StoredBetaSession {
+  email?: string;
   code: string;
+  sessionToken?: string;
+  deviceName?: string;
+  plan?: string;
+  lifetimeNumber?: number | null;
   testerName: string;
   testerLabel: string;
   machineId: string;
@@ -48,8 +54,14 @@ export interface BetaStatusResponse {
   configuredRemote: boolean;
   authenticated: boolean;
   expired: boolean;
+  kicked?: boolean;
   owner: boolean;
+  email?: string;
   code?: string;
+  sessionToken?: string;
+  deviceName?: string;
+  plan?: string;
+  lifetimeNumber?: number | null;
   testerName?: string;
   testerLabel?: string;
   platform: string;
@@ -127,7 +139,9 @@ function getMachineId(): string {
 function signSession(s: Omit<StoredBetaSession, "sig">): string {
   const hwKey = createHash("sha256").update(`${getMachineId()}|${LOCAL_HMAC_SECRET}`).digest("hex");
   return createHmac("sha256", hwKey)
-    .update(`${s.code}|${s.machineId}|${s.activatedAt}|${s.expiresAt}|${s.lastServerCheckAt}|${Boolean(s.owner)}`)
+    .update(
+      `${s.email || ""}|${s.code}|${s.sessionToken || ""}|${s.plan || ""}|${s.machineId}|${s.activatedAt}|${s.expiresAt}|${s.lastServerCheckAt}|${Boolean(s.owner)}`
+    )
     .digest("hex");
 }
 
@@ -156,7 +170,12 @@ async function readStoredSession(): Promise<StoredBetaSession | null> {
     const raw = await readFile(getSessionFilePath(), "utf-8");
     const parsed = JSON.parse(raw) as StoredBetaSession;
     const expectedSig = signSession({
+      email: parsed.email,
       code: parsed.code,
+      sessionToken: parsed.sessionToken,
+      deviceName: parsed.deviceName,
+      plan: parsed.plan,
+      lifetimeNumber: parsed.lifetimeNumber,
       testerName: parsed.testerName,
       testerLabel: parsed.testerLabel,
       machineId: parsed.machineId,
@@ -174,6 +193,15 @@ async function readStoredSession(): Promise<StoredBetaSession | null> {
   }
 }
 
+async function clearStoredSession(): Promise<void> {
+  cachedAuthSnapshot = null;
+  try {
+    await unlink(getSessionFilePath());
+  } catch {
+    // ignore missing file
+  }
+}
+
 async function writeStoredSession(session: Omit<StoredBetaSession, "sig">): Promise<void> {
   await mkdir(getAppSupportDir(), { recursive: true });
   const signed: StoredBetaSession = { ...session, sig: signSession(session) };
@@ -186,6 +214,7 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
   const machineId = getMachineId();
   const stored = await readStoredSession();
   const now = Date.now();
+  const deviceName = os.hostname();
 
   if (!stored) {
     return {
@@ -193,7 +222,9 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
       configuredRemote: Boolean(cfg.betaApiUrl),
       authenticated: false,
       expired: false,
+      kicked: false,
       owner: false,
+      deviceName,
       platform: process.platform,
       machineId,
       remainingMs: 0,
@@ -202,43 +233,59 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
 
   if (cfg.betaApiUrl) {
     try {
-      const resp = await fetch(`${cfg.betaApiUrl}/api/beta/verify`, {
+      const resp = await fetch(`${cfg.betaApiUrl}/api/auth/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: stored.code, machineId }),
+        body: JSON.stringify({
+          email: stored.email || "",
+          code: stored.code,
+          machineId,
+          sessionToken: stored.sessionToken || "",
+        }),
       });
       const data = (await resp.json()) as {
         valid?: boolean;
         expired?: boolean;
+        kicked?: boolean;
         owner?: boolean;
+        email?: string;
+        name?: string;
         testerLabel?: string;
+        plan?: string;
+        lifetimeNumber?: number | null;
         activatedAt?: number;
         expiresAt?: number;
         remainingMs?: number;
         error?: string;
       };
-      if (data.expired || !data.valid) {
+      if (data.kicked || data.expired || !data.valid) {
+        // Strict 1-PC takeover or revocation: wipe local session immediately so login gate opens
+        await clearStoredSession();
         const expAt = Number(data.expiresAt ?? stored.expiresAt);
-        await writeStoredSession({
-          ...stored,
-          expiresAt: Math.min(stored.expiresAt, expAt || now),
-          lastServerCheckAt: now,
-        });
         const locked: BetaStatusResponse = {
           ok: true,
           configuredRemote: true,
           authenticated: false,
-          expired: true,
+          expired: Boolean(data.expired && !data.kicked),
+          kicked: Boolean(data.kicked),
           owner: false,
+          email: data.email || stored.email,
           code: stored.code,
-          testerName: stored.testerName,
+          deviceName: stored.deviceName || deviceName,
+          plan: data.plan || stored.plan,
+          lifetimeNumber: data.lifetimeNumber ?? stored.lifetimeNumber,
+          testerName: data.name || stored.testerName,
           testerLabel: data.testerLabel || stored.testerLabel,
           platform: process.platform,
           machineId,
           activatedAt: data.activatedAt ?? stored.activatedAt,
           expiresAt: expAt,
           remainingMs: 0,
-          error: data.error || "Licença encerrada ou revogada.",
+          error:
+            data.error ||
+            (data.kicked
+              ? "Sua conta foi ativada em outro computador. Apenas 1 PC ativo por licença."
+              : "Sessão encerrada ou licença revogada. Faça login novamente."),
         };
         cachedAuthSnapshot = { status: locked, checkedAt: now };
         return locked;
@@ -247,6 +294,11 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
       const remainingMs = Math.max(0, Number(data.remainingMs ?? Number(data.expiresAt ?? stored.expiresAt) - now));
       await writeStoredSession({
         ...stored,
+        email: data.email || stored.email,
+        plan: data.plan || stored.plan,
+        lifetimeNumber: data.lifetimeNumber ?? stored.lifetimeNumber,
+        deviceName: stored.deviceName || deviceName,
+        testerName: data.name || stored.testerName,
         testerLabel: data.testerLabel || stored.testerLabel,
         activatedAt: Number(data.activatedAt ?? stored.activatedAt),
         expiresAt: Number(data.expiresAt ?? stored.expiresAt),
@@ -258,9 +310,14 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
         configuredRemote: true,
         authenticated: true,
         expired: false,
+        kicked: false,
         owner: Boolean(data.owner),
+        email: data.email || stored.email,
         code: stored.code,
-        testerName: stored.testerName,
+        deviceName: stored.deviceName || deviceName,
+        plan: data.plan || stored.plan,
+        lifetimeNumber: data.lifetimeNumber ?? stored.lifetimeNumber,
+        testerName: data.name || stored.testerName,
         testerLabel: data.testerLabel || stored.testerLabel,
         platform: process.platform,
         machineId,
@@ -279,13 +336,16 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
           configuredRemote: true,
           authenticated: false,
           expired: false,
+          kicked: false,
           owner: false,
+          email: stored.email,
           code: stored.code,
+          deviceName: stored.deviceName || deviceName,
           testerName: stored.testerName,
           platform: process.platform,
           machineId,
           remainingMs: 0,
-          error: "Conecte-se à internet para validar sua licença do DropCut Studio.",
+          error: "Conecte-se à internet para validar sua conta do DropCut Studio.",
         };
       }
     }
@@ -297,8 +357,13 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
     configuredRemote: Boolean(cfg.betaApiUrl),
     authenticated: remainingMs > 0,
     expired: !stored.owner && remainingMs <= 0,
+    kicked: false,
     owner: Boolean(stored.owner),
+    email: stored.email,
     code: stored.code,
+    deviceName: stored.deviceName || deviceName,
+    plan: stored.plan,
+    lifetimeNumber: stored.lifetimeNumber,
     testerName: stored.testerName,
     testerLabel: stored.testerLabel,
     platform: process.platform,
@@ -314,11 +379,12 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
 
 /**
  * Fast cached check enforced at engine HTTP boundary to prevent bypassing the UXP modal.
+ * Kept short (15s) so 1-PC takeover revokes the previous PC almost immediately.
  */
 export async function ensureBetaAuthorizedFast(): Promise<BetaStatusResponse> {
-  if (cachedAuthSnapshot && Date.now() - cachedAuthSnapshot.checkedAt < 60_000) {
+  if (cachedAuthSnapshot && Date.now() - cachedAuthSnapshot.checkedAt < AUTH_CACHE_TTL_MS) {
     const st = cachedAuthSnapshot.status;
-    if (st.authenticated && !st.expired && (st.owner || Date.now() < (st.expiresAt || 0))) {
+    if (st.authenticated && !st.expired && !st.kicked && (st.owner || Date.now() < (st.expiresAt || 0))) {
       return st;
     }
   }
@@ -326,31 +392,48 @@ export async function ensureBetaAuthorizedFast(): Promise<BetaStatusResponse> {
 }
 
 export async function activateBetaCode(params: {
-  code: string;
+  email?: string;
+  password?: string;
+  code?: string;
   testerName?: string;
 }): Promise<BetaStatusResponse> {
   const cfg = await readBetaConfig();
   const machineId = getMachineId();
-  const code = (params.code || "").trim().toUpperCase();
+  const deviceName = os.hostname();
+  const rawEmail = (params.email || "").trim().toLowerCase();
+  const rawCode = (params.code || "").trim();
+  const password = params.password || "";
   const testerName = (params.testerName || "").trim().slice(0, 60);
   const now = Date.now();
 
-  if (!code) {
-    throw new Error("Digite sua chave de licença do DropCut Studio.");
+  // Support owner shortcut if user types OWNER_KEY / legacy code into email or code field
+  const looksLikeEmail = rawEmail.includes("@");
+  const email = looksLikeEmail ? rawEmail : "";
+  const code = looksLikeEmail ? rawCode.toUpperCase() : (rawCode || rawEmail).toUpperCase();
+
+  if (!email && !code) {
+    throw new Error("Digite seu e-mail de compra e senha (ou código de acesso).");
+  }
+  if (email && !password && !code) {
+    throw new Error("Digite sua senha (ou código de 6 dígitos enviado por e-mail).");
   }
 
   if (cfg.betaApiUrl || cfg.strictOnlineOnly) {
     if (!cfg.betaApiUrl) {
       throw new Error("Servidor de licenças não configurado.");
     }
-    const resp = await fetch(`${cfg.betaApiUrl}/api/beta/activate`, {
+    const resp = await fetch(`${cfg.betaApiUrl}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        email,
+        password,
         code,
         machineId,
+        deviceName,
         testerName,
         platform: process.platform,
+        osArch: os.arch(),
       }),
     });
     const data = (await resp.json()) as {
@@ -358,7 +441,12 @@ export async function activateBetaCode(params: {
       valid?: boolean;
       expired?: boolean;
       owner?: boolean;
+      email?: string;
+      name?: string;
       testerLabel?: string;
+      plan?: string;
+      lifetimeNumber?: number | null;
+      sessionToken?: string;
       activatedAt?: number;
       expiresAt?: number;
       remainingMs?: number;
@@ -366,40 +454,39 @@ export async function activateBetaCode(params: {
     };
 
     if (!resp.ok || !data.valid) {
-      if (data.expired) {
-        await writeStoredSession({
-          code,
-          testerName: testerName || code,
-          testerLabel: data.testerLabel || code,
-          machineId,
-          activatedAt: Number(data.activatedAt || now - 48 * 3600 * 1000),
-          expiresAt: Number(data.expiresAt || now),
-          lastServerCheckAt: now,
-          owner: false,
-        });
-      }
       return {
         ok: false,
         configuredRemote: true,
         authenticated: false,
         expired: Boolean(data.expired),
+        kicked: false,
         owner: false,
+        email: email || data.email,
         code,
+        deviceName,
         testerName,
         testerLabel: data.testerLabel,
         platform: process.platform,
         machineId,
         remainingMs: 0,
-        error: data.error || "Chave inválida, expirada ou já vinculada a outro computador.",
+        error: data.error || "E-mail ou senha incorretos.",
       };
     }
 
     const activatedAt = Number(data.activatedAt || now);
-    const expiresAt = Number(data.expiresAt || now + cfg.trialHours * 3600 * 1000);
+    const expiresAt = Number(data.expiresAt || now + 50 * 365 * 24 * 3600 * 1000);
+    const finalEmail = (data.email || email || "").toLowerCase();
+    const displayLabel = data.testerLabel || data.name || finalEmail || code;
+
     await writeStoredSession({
-      code,
-      testerName: testerName || data.testerLabel || code,
-      testerLabel: data.testerLabel || testerName || code,
+      email: finalEmail,
+      code: finalEmail || code,
+      sessionToken: data.sessionToken || "",
+      deviceName,
+      plan: data.plan || (data.owner ? "owner" : "lifetime"),
+      lifetimeNumber: data.lifetimeNumber ?? null,
+      testerName: data.name || testerName || displayLabel,
+      testerLabel: displayLabel,
       machineId,
       activatedAt,
       expiresAt,
@@ -412,10 +499,15 @@ export async function activateBetaCode(params: {
       configuredRemote: true,
       authenticated: true,
       expired: false,
+      kicked: false,
       owner: Boolean(data.owner),
-      code,
-      testerName: testerName || data.testerLabel || code,
-      testerLabel: data.testerLabel || code,
+      email: finalEmail,
+      code: finalEmail || code,
+      deviceName,
+      plan: data.plan || (data.owner ? "owner" : "lifetime"),
+      lifetimeNumber: data.lifetimeNumber ?? null,
+      testerName: data.name || testerName || displayLabel,
+      testerLabel: displayLabel,
       platform: process.platform,
       machineId,
       activatedAt,
@@ -715,5 +807,285 @@ export async function applyDownloadedUpdate(savedPath: string): Promise<{
     ok: true,
     launched: false,
     message: `Instalador salvo em: ${installerPath}`,
+  };
+}
+
+export async function logoutBetaSession(): Promise<{ ok: boolean; remoteCleared: boolean }> {
+  const cfg = await readBetaConfig();
+  const stored = await readStoredSession();
+  const machineId = getMachineId();
+  let remoteCleared = false;
+  if (cfg.betaApiUrl && stored) {
+    try {
+      const resp = await fetch(`${cfg.betaApiUrl}/api/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: stored.email || stored.code,
+          machineId,
+          sessionToken: stored.sessionToken || "",
+        }),
+      });
+      remoteCleared = resp.ok;
+    } catch {
+      // still clear local session even if offline
+    }
+  }
+  await clearStoredSession();
+  return { ok: true, remoteCleared };
+}
+
+export async function requestEmailResetCode(email: string): Promise<{
+  ok: boolean;
+  emailSent?: boolean;
+  message: string;
+}> {
+  const cfg = await readBetaConfig();
+  if (!cfg.betaApiUrl) {
+    throw new Error("Servidor de contas não configurado.");
+  }
+  const cleanEmail = (email || "").trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
+    throw new Error("Digite um e-mail válido.");
+  }
+  const resp = await fetch(`${cfg.betaApiUrl}/api/auth/request-code`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: cleanEmail }),
+  });
+  const data = (await resp.json()) as { ok?: boolean; emailSent?: boolean; message?: string; error?: string };
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || "Não foi possível enviar o código.");
+  }
+  return {
+    ok: true,
+    emailSent: Boolean(data.emailSent),
+    message: data.message || "Código enviado! Verifique seu e-mail.",
+  };
+}
+
+export async function resetAccountPassword(params: {
+  email: string;
+  code?: string;
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const cfg = await readBetaConfig();
+  if (!cfg.betaApiUrl) {
+    throw new Error("Servidor de contas não configurado.");
+  }
+  const cleanEmail = (params.email || "").trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
+    throw new Error("Digite um e-mail válido.");
+  }
+  if (!params.newPassword || params.newPassword.length < 6) {
+    throw new Error("A nova senha deve ter no mínimo 6 caracteres.");
+  }
+  const resp = await fetch(`${cfg.betaApiUrl}/api/auth/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: cleanEmail,
+      code: (params.code || "").trim(),
+      currentPassword: params.currentPassword || "",
+      newPassword: params.newPassword,
+    }),
+  });
+  const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || "Não foi possível definir a senha.");
+  }
+  return {
+    ok: true,
+    message: data.message || "Senha atualizada com sucesso!",
+  };
+}
+
+function getUxpPaths(): { uxpExtDir: string; uxpInfoFile: string } {
+  if (process.platform === "darwin") {
+    const adobeBase = path.join(os.homedir(), "Library", "Application Support", "Adobe", "UXP");
+    return {
+      uxpExtDir: path.join(adobeBase, "Plugins", "External", "com.dropcut.premiere_0.1.0"),
+      uxpInfoFile: path.join(adobeBase, "PluginsInfo", "v1", "premierepro.json"),
+    };
+  }
+  const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  const adobeBase = path.join(appData, "Adobe", "UXP");
+  return {
+    uxpExtDir: path.join(adobeBase, "Plugins", "External", "com.dropcut.premiere_0.1.0"),
+    uxpInfoFile: path.join(adobeBase, "PluginsInfo", "v1", "premierepro.json"),
+  };
+}
+
+export async function installPremierePluginFromEngine(): Promise<{
+  ok: boolean;
+  installedDir: string;
+  ccxUsed: string;
+  message: string;
+}> {
+  const ccxCandidates = [
+    path.resolve(ENGINE_ROOT, "..", "DropCut-Premiere.ccx"),
+    path.resolve(ENGINE_ROOT, "DropCut-Premiere.ccx"),
+    path.resolve(ENGINE_ROOT, "..", "panel", "dist", "DropCut-Premiere.ccx"),
+    path.resolve(ENGINE_ROOT, "..", "panel", "DropCut-Premiere.ccx"),
+  ];
+  const ccxPath = ccxCandidates.find((p) => existsSync(p));
+  if (!ccxPath) {
+    throw new Error("Pacote DropCut-Premiere.ccx não encontrado para instalação no Premiere.");
+  }
+
+  const { uxpExtDir, uxpInfoFile } = getUxpPaths();
+  await mkdir(path.dirname(uxpExtDir), { recursive: true });
+  await mkdir(path.dirname(uxpInfoFile), { recursive: true });
+
+  // Run Adobe UnifiedPluginInstallerAgent silently when present
+  try {
+    if (process.platform === "darwin") {
+      const upia =
+        "/Library/Application Support/Adobe/Adobe Desktop Common/RemoteComponents/UPI/UnifiedPluginInstallerAgent/UnifiedPluginInstallerAgent.app/Contents/MacOS/UnifiedPluginInstallerAgent";
+      if (existsSync(upia)) {
+        execFileSync(upia, ["--install", ccxPath], { stdio: "ignore", timeout: 25_000 });
+      }
+    } else if (process.platform === "win32") {
+      const upia =
+        "C:\\Program Files\\Common Files\\Adobe\\Adobe Desktop Common\\RemoteComponents\\UPI\\UnifiedPluginInstallerAgent\\UnifiedPluginInstallerAgent.exe";
+      if (existsSync(upia)) {
+        execFileSync(upia, ["/install", ccxPath], { windowsHide: true, stdio: "ignore", timeout: 25_000 });
+      }
+    }
+  } catch {
+    // Direct external UXP deployment below is guaranteed regardless of UPIA
+  }
+
+  await rm(uxpExtDir, { recursive: true, force: true });
+  await mkdir(uxpExtDir, { recursive: true });
+
+  if (process.platform === "darwin") {
+    execFileSync("unzip", ["-oq", ccxPath, "-d", uxpExtDir], { timeout: 25_000 });
+  } else {
+    const tmpZip = path.join(os.tmpdir(), `dropcut_ccx_${Date.now()}.zip`);
+    await copyFile(ccxPath, tmpZip);
+    try {
+      const psCmd = `Expand-Archive -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${uxpExtDir.replace(/'/g, "''")}' -Force`;
+      execFileSync("powershell.exe", ["-NoProfile", "-Command", psCmd], { windowsHide: true, timeout: 30_000 });
+    } finally {
+      try {
+        await unlink(tmpZip);
+      } catch {}
+    }
+  }
+
+  // Ensure premierepro.json registration exists and is enabled
+  let doc: { plugins: Array<Record<string, unknown>> } = { plugins: [] };
+  try {
+    if (existsSync(uxpInfoFile)) {
+      const parsed = JSON.parse(await readFile(uxpInfoFile, "utf-8")) as { plugins?: Array<Record<string, unknown>> };
+      if (parsed && Array.isArray(parsed.plugins)) {
+        doc = { plugins: parsed.plugins };
+      }
+    }
+  } catch {
+    doc = { plugins: [] };
+  }
+  const filtered = doc.plugins.filter((x) => !x || x.pluginId !== "com.dropcut.premiere");
+  filtered.push({
+    hostMinVersion: "25.2.0",
+    name: "DropCut Studio — Event & Aftermovie IA",
+    path: "$localPlugins/External/com.dropcut.premiere_0.1.0",
+    pluginId: "com.dropcut.premiere",
+    status: "enabled",
+    type: "uxp",
+    versionString: "0.1.0",
+  });
+  await writeFile(uxpInfoFile, JSON.stringify({ plugins: filtered }), "utf-8");
+
+  return {
+    ok: true,
+    installedDir: uxpExtDir,
+    ccxUsed: ccxPath,
+    message: "Plugin DropCut Studio instalado com sucesso no Adobe Premiere Pro!",
+  };
+}
+
+export async function uninstallDropCutLocal(): Promise<{ ok: boolean; removed: string[]; message: string }> {
+  const removed: string[] = [];
+  await logoutBetaSession().catch(() => undefined);
+
+  const { uxpExtDir, uxpInfoFile } = getUxpPaths();
+  try {
+    if (existsSync(uxpExtDir)) {
+      await rm(uxpExtDir, { recursive: true, force: true });
+      removed.push(uxpExtDir);
+    }
+  } catch {}
+
+  try {
+    if (existsSync(uxpInfoFile)) {
+      const parsed = JSON.parse(await readFile(uxpInfoFile, "utf-8")) as { plugins?: Array<Record<string, unknown>> };
+      if (parsed && Array.isArray(parsed.plugins)) {
+        parsed.plugins = parsed.plugins.filter((x) => !x || x.pluginId !== "com.dropcut.premiere");
+        await writeFile(uxpInfoFile, JSON.stringify(parsed), "utf-8");
+        removed.push(uxpInfoFile);
+      }
+    }
+  } catch {}
+
+  try {
+    const appDir = getAppSupportDir();
+    if (existsSync(appDir)) {
+      await rm(appDir, { recursive: true, force: true });
+      removed.push(appDir);
+    }
+  } catch {}
+
+  if (process.platform === "win32") {
+    const localInstall = path.join(
+      process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
+      "DropCut"
+    );
+    const startupVbs = path.join(
+      process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"),
+      "Microsoft",
+      "Windows",
+      "Start Menu",
+      "Programs",
+      "Startup",
+      "DropCutEngine.vbs"
+    );
+    try {
+      if (existsSync(startupVbs)) {
+        await unlink(startupVbs);
+        removed.push(startupVbs);
+      }
+    } catch {}
+    // Remove registry uninstall keys & shortcuts safely in background after HTTP response
+    const psCleanup = [
+      "$desktop = [Environment]::GetFolderPath('Desktop')",
+      "Remove-Item (Join-Path $desktop 'DropCut*.lnk') -Force -ErrorAction SilentlyContinue",
+      "$sm = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\\DropCut Studio'",
+      "Remove-Item $sm -Recurse -Force -ErrorAction SilentlyContinue",
+      "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutStudio' -Recurse -Force -ErrorAction SilentlyContinue",
+      "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta' -Recurse -Force -ErrorAction SilentlyContinue",
+      `Start-Sleep -Milliseconds 1200; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*DropCut*server.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-Item '${localInstall.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`,
+    ].join("; ");
+    spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psCleanup], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    }).unref();
+    removed.push(localInstall);
+  } else if (process.platform === "darwin") {
+    const plist = path.join(os.homedir(), "Library", "LaunchAgents", "com.dropcut.engine.plist");
+    const appBundle = "/Applications/DropCut Studio.app";
+    const destMac = path.join(os.homedir(), "Library", "Application Support", "DropCut");
+    const sh = `sleep 1; launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true; rm -f "${plist}"; rm -rf "${appBundle}" "${destMac}"; pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true`;
+    spawn("/bin/bash", ["-c", sh], { detached: true, stdio: "ignore" }).unref();
+    removed.push(plist, destMac);
+  }
+
+  return {
+    ok: true,
+    removed,
+    message: "DropCut Studio desinstalado deste computador. Reinicie o Adobe Premiere Pro se estiver aberto.",
   };
 }

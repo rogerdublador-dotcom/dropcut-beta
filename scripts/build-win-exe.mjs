@@ -360,44 +360,72 @@ public static class DropCutApi {
     };
     return tb;
   }
+
+  public static PasswordBox MakeDarkPasswordBox(string hint) {
+    var pb = new PasswordBox {
+      Height = 34,
+      Padding = new Thickness(10, 6, 10, 6),
+      FontSize = 12,
+      Foreground = Brush("#F3F4F6"),
+      CaretBrush = Brush("#F59E0B"),
+      Background = Brush("#131519"),
+      BorderBrush = Brush("#333846"),
+      BorderThickness = new Thickness(1),
+      VerticalContentAlignment = VerticalAlignment.Center,
+      ToolTip = hint
+    };
+    return pb;
+  }
 }
 
 public class DropCutStudioWindow : Window {
   private bool isInstallerMode;
   private Grid rootGrid;
   private Border viewIntro;
+  private Border viewLogin;
   private Border viewPost;
   private Border modalOverlay;
   private TextBlock modalTitle;
   private TextBlock modalBody;
+  private Button btnModalClose;
+  private Button btnModalOpenPremiere;
   private TextBlock txtProgressLabel;
   private Border progressTrack;
   private Border progressFill;
   private Button btnInstall;
 
-  // Post-install / Onboarding + Packs + Login controls
+  // Step 2: Email + Password Login + 1st Access Reset controls
+  private Button tabLoginBtn;
+  private Button tabResetBtn;
+  private StackPanel panelLoginTab;
+  private StackPanel panelResetTab;
+  private TextBox txtLoginEmail;
+  private PasswordBox pwdLoginPass;
+  private Button btnLoginSubmit;
+  private TextBox txtResetEmail;
+  private Button btnSendCode;
+  private TextBox txtResetCode;
+  private PasswordBox pwdResetNew;
+  private Button btnResetSubmit;
+  private TextBlock txtLoginStatus;
+
+  // Step 3: Welcome + Visual Preview + Packs + Install in Premiere
   private CheckBox chkSfxOffline;
   private CheckBox chkOvOffline;
   private TextBox txtCustomSfxDir;
   private TextBox txtCustomOvDir;
-  private Border boxLoginInputs;
-  private Border boxActiveBanner;
   private TextBlock txtActiveSummary;
-  private TextBox txtUserName;
-  private TextBox txtBetaCode;
   private TextBlock txtPostStatus;
-  private Button btnApplyAndLogin;
-  private Button btnSkipPacks;
-  private Button btnCloseFinal;
+  private Button btnApplyAndInstallPremiere;
+  private Button btnLogoutPost;
   private TextBox txtFeedbackMsg;
   private Button btnSendFeedback;
-  private Border boxFeedback;
 
   public DropCutStudioWindow(bool installerMode) {
     this.isInstallerMode = installerMode;
-    this.Title = "DropCut Studio v1.2 by @rogerhenriqueofficial";
+    this.Title = "DropCut Studio v1.3 by @rogerhenriqueofficial";
     this.Width = 960;
-    this.Height = 640;
+    this.Height = 650;
     this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
     this.WindowStyle = WindowStyle.None;
     this.AllowsTransparency = true;
@@ -442,7 +470,7 @@ public class DropCutStudioWindow : Window {
       leftHdr.Children.Add(new Image { Source = icoBmp, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) });
     }
     leftHdr.Children.Add(new TextBlock {
-      Text = "DropCut_Studio_v1.2_Setup",
+      Text = "DropCut_Studio_v1.3_Setup",
       FontSize = 12.5,
       FontWeight = FontWeights.SemiBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
@@ -496,16 +524,20 @@ public class DropCutStudioWindow : Window {
     Grid.SetColumn(rightWrap, 1);
 
     viewIntro = BuildIntroInstallView(icoBmp);
+    viewLogin = BuildLoginView();
     viewPost = BuildPostInstallOnboardingView();
     if (isInstallerMode) {
       viewIntro.Visibility = Visibility.Visible;
+      viewLogin.Visibility = Visibility.Collapsed;
       viewPost.Visibility = Visibility.Collapsed;
     } else {
       viewIntro.Visibility = Visibility.Collapsed;
-      viewPost.Visibility = Visibility.Visible;
+      viewLogin.Visibility = Visibility.Visible;
+      viewPost.Visibility = Visibility.Collapsed;
     }
 
     rightHost.Children.Add(viewIntro);
+    rightHost.Children.Add(viewLogin);
     rightHost.Children.Add(viewPost);
     bodyGrid.Children.Add(rightWrap);
 
@@ -728,13 +760,13 @@ public class DropCutStudioWindow : Window {
     }
     var brandStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
     brandStack.Children.Add(new TextBlock {
-      Text = "DropCut Studio v1.2",
+      Text = "DropCut Studio v1.3",
       FontSize = 19,
       FontWeight = FontWeights.ExtraBold,
       Foreground = DropCutApi.Brush("#F3F4F6")
     });
     brandStack.Children.Add(new TextBlock {
-      Text = "Instalação automática direta no Adobe Premiere Pro",
+      Text = "Instalação guiada em 3 etapas • Windows 64-bit",
       FontSize = 11,
       Foreground = DropCutApi.Brush("#9CA3AF")
     });
@@ -779,7 +811,7 @@ public class DropCutStudioWindow : Window {
     DockPanel.SetDock(bottom, Dock.Bottom);
 
     txtProgressLabel = new TextBlock {
-      Text = "Preparando extensão UXP & motor local (1 clique)...",
+      Text = "Etapa 1 de 3 — Instalar motor local e preparar arquivos...",
       FontSize = 11,
       FontWeight = FontWeights.SemiBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
@@ -806,7 +838,7 @@ public class DropCutStudioWindow : Window {
     progressTrack.Child = progressFill;
     bottom.Children.Add(progressTrack);
 
-    btnInstall = DropCutApi.MakeGradientButton("INSTALAR DROPCUT v1.2 AGORA →", 44);
+    btnInstall = DropCutApi.MakeGradientButton("INSTALAR MOTOR & AVANÇAR PARA LOGIN →", 44);
     btnInstall.Click += OnInstallClick;
     bottom.Children.Add(btnInstall);
 
@@ -837,6 +869,189 @@ public class DropCutStudioWindow : Window {
     return panel;
   }
 
+  private void ShowLoginTab(bool resetMode) {
+    if (resetMode) {
+      panelLoginTab.Visibility = Visibility.Collapsed;
+      panelResetTab.Visibility = Visibility.Visible;
+      tabLoginBtn.BorderBrush = DropCutApi.Brush("#272B35");
+      tabLoginBtn.Foreground = DropCutApi.Brush("#9CA3AF");
+      tabResetBtn.BorderBrush = DropCutApi.Brush("#F59E0B");
+      tabResetBtn.Foreground = DropCutApi.Brush("#FBBF24");
+    } else {
+      panelLoginTab.Visibility = Visibility.Visible;
+      panelResetTab.Visibility = Visibility.Collapsed;
+      tabLoginBtn.BorderBrush = DropCutApi.Brush("#F59E0B");
+      tabLoginBtn.Foreground = DropCutApi.Brush("#FBBF24");
+      tabResetBtn.BorderBrush = DropCutApi.Brush("#272B35");
+      tabResetBtn.Foreground = DropCutApi.Brush("#9CA3AF");
+    }
+    txtLoginStatus.Text = "";
+  }
+
+  private Border BuildLoginView() {
+    var panel = new Border {
+      Background = DropCutApi.Brush("#111215"),
+      BorderThickness = new Thickness(0),
+      Padding = new Thickness(0)
+    };
+
+    var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+
+    var topCard = new Border {
+      CornerRadius = new CornerRadius(8),
+      Padding = new Thickness(12, 10, 12, 10),
+      BorderThickness = new Thickness(1),
+      BorderBrush = new SolidColorBrush(Color.FromArgb(95, 245, 158, 11)),
+      Background = DropCutApi.Brush("#16181D"),
+      Margin = new Thickness(0, 0, 0, 12)
+    };
+    var tDock = new DockPanel();
+    var pill = new Border {
+      Background = new SolidColorBrush(Color.FromArgb(30, 245, 158, 11)),
+      BorderBrush = new SolidColorBrush(Color.FromArgb(90, 245, 158, 11)),
+      BorderThickness = new Thickness(1),
+      CornerRadius = new CornerRadius(6),
+      Padding = new Thickness(9, 3, 9, 3),
+      VerticalAlignment = VerticalAlignment.Center
+    };
+    pill.Child = new TextBlock { Text = "Etapa 2 de 3", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#FBBF24") };
+    DockPanel.SetDock(pill, Dock.Right);
+    tDock.Children.Add(pill);
+
+    var tStack = new StackPanel();
+    tStack.Children.Add(new TextBlock {
+      Text = "Entre com sua conta DropCut Studio",
+      FontSize = 15,
+      FontWeight = FontWeights.Bold,
+      Foreground = DropCutApi.Brush("#F3F4F6")
+    });
+    tStack.Children.Add(new TextBlock {
+      Text = "Use o mesmo e-mail da compra e sua senha (ou crie sua senha no 1º acesso).",
+      FontSize = 11,
+      Foreground = DropCutApi.Brush("#9CA3AF"),
+      TextWrapping = TextWrapping.Wrap,
+      Margin = new Thickness(0, 2, 0, 0)
+    });
+    tDock.Children.Add(tStack);
+    topCard.Child = tDock;
+    sp.Children.Add(topCard);
+
+    var formBox = new Border {
+      Background = DropCutApi.Brush("#16181D"),
+      BorderBrush = DropCutApi.Brush("#272B35"),
+      BorderThickness = new Thickness(1),
+      CornerRadius = new CornerRadius(8),
+      Padding = new Thickness(16),
+      Margin = new Thickness(0, 0, 0, 10)
+    };
+    var fStack = new StackPanel();
+
+    var tabGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+    tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+    tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    tabLoginBtn = DropCutApi.MakeDarkButton("Entrar com E-mail e Senha", 34, "#F59E0B");
+    tabLoginBtn.Foreground = DropCutApi.Brush("#FBBF24");
+    tabLoginBtn.Click += delegate { ShowLoginTab(false); };
+    Grid.SetColumn(tabLoginBtn, 0);
+    tabResetBtn = DropCutApi.MakeDarkButton("1º Acesso / Criar ou Trocar Senha", 34, "#272B35");
+    tabResetBtn.Foreground = DropCutApi.Brush("#9CA3AF");
+    tabResetBtn.Click += delegate { ShowLoginTab(true); };
+    Grid.SetColumn(tabResetBtn, 2);
+    tabGrid.Children.Add(tabLoginBtn);
+    tabGrid.Children.Add(tabResetBtn);
+    fStack.Children.Add(tabGrid);
+
+    // Tab 1: Email + Password Login
+    panelLoginTab = new StackPanel();
+    panelLoginTab.Children.Add(new TextBlock { Text = "E-mail usado na compra:", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 4) });
+    txtLoginEmail = DropCutApi.MakeDarkInput("Ex: cliente@gmail.com");
+    txtLoginEmail.Margin = new Thickness(0, 0, 0, 10);
+    panelLoginTab.Children.Add(txtLoginEmail);
+
+    panelLoginTab.Children.Add(new TextBlock { Text = "Sua Senha:", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 4) });
+    pwdLoginPass = DropCutApi.MakeDarkPasswordBox("Digite sua senha");
+    pwdLoginPass.Margin = new Thickness(0, 0, 0, 12);
+    panelLoginTab.Children.Add(pwdLoginPass);
+
+    btnLoginSubmit = DropCutApi.MakeGradientButton("ENTRAR E AVANÇAR PARA BOAS-VINDAS →", 40);
+    btnLoginSubmit.Click += OnLoginSubmitClick;
+    panelLoginTab.Children.Add(btnLoginSubmit);
+    fStack.Children.Add(panelLoginTab);
+
+    // Tab 2: 1st Access / Password Reset via Email Code
+    panelResetTab = new StackPanel { Visibility = Visibility.Collapsed };
+    panelResetTab.Children.Add(new TextBlock { Text = "E-mail cadastrado na compra:", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 4) });
+    var sendRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+    sendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    sendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+    sendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(125) });
+    txtResetEmail = DropCutApi.MakeDarkInput("Ex: cliente@gmail.com");
+    Grid.SetColumn(txtResetEmail, 0);
+    btnSendCode = DropCutApi.MakeDarkButton("Enviar Código", 34, "#F59E0B");
+    btnSendCode.Foreground = DropCutApi.Brush("#FBBF24");
+    btnSendCode.Click += OnSendCodeClick;
+    Grid.SetColumn(btnSendCode, 2);
+    sendRow.Children.Add(txtResetEmail);
+    sendRow.Children.Add(btnSendCode);
+    panelResetTab.Children.Add(sendRow);
+
+    var codePassGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+    codePassGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    codePassGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+    codePassGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    var c1 = new StackPanel();
+    c1.Children.Add(new TextBlock { Text = "Código de 6 dígitos:", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 4) });
+    txtResetCode = DropCutApi.MakeDarkInput("Ex: 482910");
+    c1.Children.Add(txtResetCode);
+    Grid.SetColumn(c1, 0);
+    var c2 = new StackPanel();
+    c2.Children.Add(new TextBlock { Text = "Nova Senha (mín. 6):", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 4) });
+    pwdResetNew = DropCutApi.MakeDarkPasswordBox("Crie sua senha");
+    c2.Children.Add(pwdResetNew);
+    Grid.SetColumn(c2, 2);
+    codePassGrid.Children.Add(c1);
+    codePassGrid.Children.Add(c2);
+    panelResetTab.Children.Add(codePassGrid);
+
+    btnResetSubmit = DropCutApi.MakeGradientButton("DEFINIR SENHA E ENTRAR →", 40);
+    btnResetSubmit.Click += OnResetPasswordSubmitClick;
+    panelResetTab.Children.Add(btnResetSubmit);
+    fStack.Children.Add(panelResetTab);
+
+    formBox.Child = fStack;
+    sp.Children.Add(formBox);
+
+    var secBanner = new Border {
+      Background = new SolidColorBrush(Color.FromArgb(20, 245, 158, 11)),
+      BorderBrush = new SolidColorBrush(Color.FromArgb(75, 245, 158, 11)),
+      BorderThickness = new Thickness(1),
+      CornerRadius = new CornerRadius(7),
+      Padding = new Thickness(10),
+      Margin = new Thickness(0, 0, 0, 8)
+    };
+    secBanner.Child = new TextBlock {
+      Text = "Segurança de licença única (1 computador ativo): se sua conta for ativada em outro computador, este computador será desconectado automaticamente.",
+      FontSize = 10.5,
+      Foreground = DropCutApi.Brush("#FDE68A"),
+      TextWrapping = TextWrapping.Wrap
+    };
+    sp.Children.Add(secBanner);
+
+    txtLoginStatus = new TextBlock {
+      Text = "",
+      FontSize = 11.5,
+      FontWeight = FontWeights.SemiBold,
+      Foreground = DropCutApi.Brush("#9CA3AF"),
+      TextWrapping = TextWrapping.Wrap,
+      MinHeight = 20
+    };
+    sp.Children.Add(txtLoginStatus);
+
+    panel.Child = sp;
+    return panel;
+  }
+
   private Border BuildPostInstallOnboardingView() {
     var panel = new Border {
       Background = DropCutApi.Brush("#111215"),
@@ -847,225 +1062,155 @@ public class DropCutStudioWindow : Window {
     var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     var sp = new StackPanel();
 
-    // Welcome Banner matching Screen 2
+    // Active Account + Step 3 Banner
     var welcomeCard = new Border {
       CornerRadius = new CornerRadius(8),
-      Padding = new Thickness(12, 10, 12, 10),
+      Padding = new Thickness(11, 9, 11, 9),
       BorderThickness = new Thickness(1),
-      BorderBrush = new SolidColorBrush(Color.FromArgb(95, 245, 158, 11)),
-      Background = DropCutApi.Brush("#16181D"),
-      Margin = new Thickness(0, 0, 0, 10)
+      BorderBrush = new SolidColorBrush(Color.FromArgb(95, 16, 185, 129)),
+      Background = new SolidColorBrush(Color.FromArgb(22, 16, 185, 129)),
+      Margin = new Thickness(0, 0, 0, 9)
     };
     var wDock = new DockPanel();
-    var stepPill = new Border {
-      Background = new SolidColorBrush(Color.FromArgb(30, 245, 158, 11)),
-      BorderBrush = new SolidColorBrush(Color.FromArgb(90, 245, 158, 11)),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(6),
-      Padding = new Thickness(9, 3, 9, 3),
-      VerticalAlignment = VerticalAlignment.Center
-    };
-    stepPill.Child = new TextBlock { Text = "Etapa 2 de 2", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#FBBF24") };
-    DockPanel.SetDock(stepPill, Dock.Right);
-    wDock.Children.Add(stepPill);
+    btnLogoutPost = DropCutApi.MakeDarkButton("Deslogar / Trocar Conta", 28, "#333846");
+    btnLogoutPost.Width = 148;
+    btnLogoutPost.Click += OnLogoutClick;
+    DockPanel.SetDock(btnLogoutPost, Dock.Right);
+    wDock.Children.Add(btnLogoutPost);
 
-    var wStack = new StackPanel();
+    var wStack = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
     wStack.Children.Add(new TextBlock {
-      Text = "Bem-vindo ao DropCut Studio v1.2!",
-      FontSize = 14,
+      Text = "Etapa 3 de 3 • Boas-vindas & Instalar no Premiere",
+      FontSize = 13.5,
       FontWeight = FontWeights.Bold,
-      Foreground = DropCutApi.Brush("#F3F4F6")
+      Foreground = DropCutApi.Brush("#34D399")
     });
-    wStack.Children.Add(new TextBlock {
-      Text = "Configure sua biblioteca offline e ative seu acesso (ou pule para configurar dentro do Premiere).",
+    txtActiveSummary = new TextBlock {
+      Text = "Conta conectada automaticamente.",
       FontSize = 10.5,
-      Foreground = DropCutApi.Brush("#9CA3AF"),
+      Foreground = DropCutApi.Brush("#D1D5DB"),
       TextWrapping = TextWrapping.Wrap,
       Margin = new Thickness(0, 2, 0, 0)
-    });
+    };
+    wStack.Children.Add(txtActiveSummary);
     wDock.Children.Add(wStack);
     welcomeCard.Child = wDock;
     sp.Children.Add(welcomeCard);
 
-    // Block 1 Card: Offline Packs & Custom Folders
+    // Visual Guide Card with Real Panel Preview Image
+    var guideCard = new Border {
+      Background = DropCutApi.Brush("#16181D"),
+      BorderBrush = DropCutApi.Brush("#272B35"),
+      BorderThickness = new Thickness(1),
+      CornerRadius = new CornerRadius(8),
+      Padding = new Thickness(10),
+      Margin = new Thickness(0, 0, 0, 9)
+    };
+    var gGrid = new Grid();
+    gGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(195) });
+    gGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+    gGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+    var prevFrame = new Border {
+      CornerRadius = new CornerRadius(6),
+      BorderBrush = DropCutApi.Brush("#333846"),
+      BorderThickness = new Thickness(1),
+      Background = DropCutApi.Brush("#0D0E12"),
+      ClipToBounds = true,
+      Height = 128
+    };
+    var prevBmp = DropCutApi.LoadResourceBitmap("DropCutPreview.png");
+    if (prevBmp != null) {
+      prevFrame.Child = new Image { Source = prevBmp, Stretch = Stretch.UniformToFill };
+    }
+    Grid.SetColumn(prevFrame, 0);
+    gGrid.Children.Add(prevFrame);
+
+    var gSteps = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+    gSteps.Children.Add(new TextBlock { Text = "Como usar o DropCut no Premiere:", FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#FBBF24"), Margin = new Thickness(0, 0, 0, 5) });
+    gSteps.Children.Add(new TextBlock { Text = "1. Auto Edit IA: selecione takes na timeline; a IA corta tremidas e alinha no BPM.", FontSize = 10.5, Foreground = DropCutApi.Brush("#D1D5DB"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+    gSteps.Children.Add(new TextBlock { Text = "2. Multicam (até 50 câmeras): sincroniza áudio da mesa e câmeras sem erro.", FontSize = 10.5, Foreground = DropCutApi.Brush("#D1D5DB"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+    gSteps.Children.Add(new TextBlock { Text = "3. Stems IA, Overlays & LUTs: efeitos offline em 1 clique.", FontSize = 10.5, Foreground = DropCutApi.Brush("#D1D5DB"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+    gSteps.Children.Add(new TextBlock { Text = "4. Login já salvo: clicando abaixo, o Premiere já abre logado!", FontSize = 10.5, Foreground = DropCutApi.Brush("#A7F3D0"), TextWrapping = TextWrapping.Wrap });
+    Grid.SetColumn(gSteps, 2);
+    gGrid.Children.Add(gSteps);
+    guideCard.Child = gGrid;
+    sp.Children.Add(guideCard);
+
+    // Optional Offline Packs Card
     var block1 = new Border {
       Background = DropCutApi.Brush("#16181D"),
       BorderBrush = DropCutApi.Brush("#272B35"),
       BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(9),
-      Padding = new Thickness(12),
-      Margin = new Thickness(0, 0, 0, 10)
+      CornerRadius = new CornerRadius(8),
+      Padding = new Thickness(10),
+      Margin = new Thickness(0, 0, 0, 9)
     };
     var b1Stack = new StackPanel();
     b1Stack.Children.Add(new TextBlock {
-      Text = "BLOCO 1 — BIBLIOTECA & PACKS OFFLINE (OPCIONAL)",
-      FontSize = 10.5,
+      Text = "PACKS OFFLINE & PASTAS (OPCIONAL — PODE CONFIGURAR DEPOIS)",
+      FontSize = 10,
       FontWeight = FontWeights.Bold,
-      Foreground = DropCutApi.Brush("#F3F4F6"),
-      Margin = new Thickness(0, 0, 0, 7)
+      Foreground = DropCutApi.Brush("#9CA3AF"),
+      Margin = new Thickness(0, 0, 0, 5)
     });
 
     chkSfxOffline = new CheckBox {
       IsChecked = true,
       Foreground = DropCutApi.Brush("#F3F4F6"),
-      FontSize = 11.5,
-      Margin = new Thickness(0, 2, 0, 6),
+      FontSize = 11,
+      Margin = new Thickness(0, 1, 0, 4),
       Content = "Instalar Pack de SFX Offline (Impactos, Risers, Fogos, CO2)"
     };
     chkOvOffline = new CheckBox {
       IsChecked = false,
       Foreground = DropCutApi.Brush("#F3F4F6"),
-      FontSize = 11.5,
-      Margin = new Thickness(0, 0, 0, 8),
-      Content = "Gerar Overlays 1080p Offline locais (8 efeitos)"
+      FontSize = 11,
+      Margin = new Thickness(0, 0, 0, 6),
+      Content = "Gerar Overlays 1080p Offline locais (8 efeitos, ~15s)"
     };
     b1Stack.Children.Add(chkSfxOffline);
     b1Stack.Children.Add(chkOvOffline);
 
-    b1Stack.Children.Add(new TextBlock { Text = "Minha Pasta de SFX (opcional):", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 2, 0, 3) });
-    txtCustomSfxDir = DropCutApi.MakeDarkInput("Ex: C:\\\\Meus_Efeitos\\\\SFX (ou deixe em branco)");
-    b1Stack.Children.Add(BuildFolderPickerRow(txtCustomSfxDir));
-
-    b1Stack.Children.Add(new TextBlock { Text = "Minha Pasta de Overlays (opcional):", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 7, 0, 3) });
-    txtCustomOvDir = DropCutApi.MakeDarkInput("Ex: C:\\\\Meus_Efeitos\\\\Overlays (ou deixe em branco)");
-    b1Stack.Children.Add(BuildFolderPickerRow(txtCustomOvDir));
+    var pGrid = new Grid();
+    pGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    pGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+    pGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    var pc1 = new StackPanel();
+    pc1.Children.Add(new TextBlock { Text = "Pasta SFX (opcional):", FontSize = 10, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 2) });
+    txtCustomSfxDir = DropCutApi.MakeDarkInput("Ex: C:\\\\Meus_Efeitos\\\\SFX");
+    pc1.Children.Add(BuildFolderPickerRow(txtCustomSfxDir));
+    Grid.SetColumn(pc1, 0);
+    var pc2 = new StackPanel();
+    pc2.Children.Add(new TextBlock { Text = "Pasta Overlays (opcional):", FontSize = 10, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 2) });
+    txtCustomOvDir = DropCutApi.MakeDarkInput("Ex: C:\\\\Meus_Efeitos\\\\Overlays");
+    pc2.Children.Add(BuildFolderPickerRow(txtCustomOvDir));
+    Grid.SetColumn(pc2, 2);
+    pGrid.Children.Add(pc1);
+    pGrid.Children.Add(pc2);
+    b1Stack.Children.Add(pGrid);
     block1.Child = b1Stack;
     sp.Children.Add(block1);
 
-    // Block 2 Card: Activation
-    var block2 = new Border {
-      Background = DropCutApi.Brush("#16181D"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(9),
-      Padding = new Thickness(12),
-      Margin = new Thickness(0, 0, 0, 8)
-    };
-    var b2Stack = new StackPanel();
-    b2Stack.Children.Add(new TextBlock {
-      Text = "BLOCO 2 — ATIVAÇÃO DE LICENÇA PRO (1 COMPUTADOR)",
-      FontSize = 10.5,
-      FontWeight = FontWeights.Bold,
-      Foreground = DropCutApi.Brush("#F3F4F6"),
-      Margin = new Thickness(0, 0, 0, 7)
-    });
-
-    boxLoginInputs = new Border {
-      Background = DropCutApi.Brush("#131519"),
-      BorderBrush = DropCutApi.Brush("#272B35"),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(7),
-      Padding = new Thickness(9)
-    };
-    var lGrid = new Grid();
-    lGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    lGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-    lGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-    var colName = new StackPanel();
-    colName.Children.Add(new TextBlock { Text = "Seu Nome / @:", FontSize = 10.5, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 3) });
-    txtUserName = DropCutApi.MakeDarkInput("@rogerhenriqueofficial");
-    colName.Children.Add(txtUserName);
-    Grid.SetColumn(colName, 0);
-
-    var colCode = new StackPanel();
-    colCode.Children.Add(new TextBlock { Text = "Chave de Licença:", FontSize = 10.5, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 3) });
-    txtBetaCode = DropCutApi.MakeDarkInput("Ex: DC-XXXXXX");
-    txtBetaCode.CharacterCasing = CharacterCasing.Upper;
-    txtBetaCode.Foreground = DropCutApi.Brush("#FBBF24");
-    txtBetaCode.FontWeight = FontWeights.Bold;
-    colCode.Children.Add(txtBetaCode);
-    Grid.SetColumn(colCode, 2);
-
-    lGrid.Children.Add(colName);
-    lGrid.Children.Add(colCode);
-    boxLoginInputs.Child = lGrid;
-    b2Stack.Children.Add(boxLoginInputs);
-
-    boxActiveBanner = new Border {
-      Visibility = Visibility.Collapsed,
-      Background = new SolidColorBrush(Color.FromArgb(28, 16, 185, 129)),
-      BorderBrush = new SolidColorBrush(Color.FromArgb(100, 16, 185, 129)),
-      BorderThickness = new Thickness(1),
-      CornerRadius = new CornerRadius(8),
-      Padding = new Thickness(10)
-    };
-    txtActiveSummary = new TextBlock {
-      Foreground = DropCutApi.Brush("#A7F3D0"),
-      FontSize = 11.5,
-      TextWrapping = TextWrapping.Wrap
-    };
-    boxActiveBanner.Child = txtActiveSummary;
-    b2Stack.Children.Add(boxActiveBanner);
-
-    boxFeedback = new Border {
-      Visibility = Visibility.Collapsed,
-      Margin = new Thickness(0, 8, 0, 0)
-    };
-    var fbStack = new StackPanel();
-    fbStack.Children.Add(new TextBlock { Text = "Feedback rápido para @rogerhenriqueofficial:", FontSize = 10.5, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 3) });
-    var fbGrid = new Grid();
-    fbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    fbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-    fbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-    txtFeedbackMsg = DropCutApi.MakeDarkInput("Escreva seu feedback...");
-    Grid.SetColumn(txtFeedbackMsg, 0);
-    btnSendFeedback = DropCutApi.MakeDarkButton("Enviar", 34, "#F59E0B");
-    btnSendFeedback.Foreground = DropCutApi.Brush("#FBBF24");
-    btnSendFeedback.Click += OnSendFeedbackClick;
-    Grid.SetColumn(btnSendFeedback, 2);
-    fbGrid.Children.Add(txtFeedbackMsg);
-    fbGrid.Children.Add(btnSendFeedback);
-    fbStack.Children.Add(fbGrid);
-    boxFeedback.Child = fbStack;
-    b2Stack.Children.Add(boxFeedback);
-
-    block2.Child = b2Stack;
-    sp.Children.Add(block2);
-
     txtPostStatus = new TextBlock {
-      Text = "",
+      Text = "Clique abaixo para instalar o DropCut oficialmente no Adobe Premiere Pro.",
       FontSize = 11,
       Foreground = DropCutApi.Brush("#FBBF24"),
       TextWrapping = TextWrapping.Wrap,
-      Margin = new Thickness(0, 2, 0, 7)
+      Margin = new Thickness(0, 0, 0, 6)
     };
     sp.Children.Add(txtPostStatus);
 
-    btnApplyAndLogin = DropCutApi.MakeGradientButton("SALVAR PACKS & ATIVAR DROPCUT v1.2  →", 40);
-    btnApplyAndLogin.Click += OnApplyAndActivateClick;
-    sp.Children.Add(btnApplyAndLogin);
-
-    var btnOpenPremierePost = DropCutApi.MakeDarkButton("ABRIR ADOBE PREMIERE PRO →", 36, "#F59E0B");
-    btnOpenPremierePost.Foreground = DropCutApi.Brush("#FBBF24");
-    btnOpenPremierePost.Margin = new Thickness(0, 7, 0, 0);
-    btnOpenPremierePost.Click += delegate {
-      try {
-        DropCutApi.PostJson("/api/v1/beta/open-premiere", "{}", 4000);
-        txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
-        txtPostStatus.Text = "Abrindo Adobe Premiere Pro... Acesse Janela > Extensoes > DropCut.";
-      } catch {
-        txtPostStatus.Foreground = DropCutApi.Brush("#FBBF24");
-        txtPostStatus.Text = "Abra o Adobe Premiere Pro e acesse Janela > Extensoes > DropCut.";
-      }
-    };
-    sp.Children.Add(btnOpenPremierePost);
+    btnApplyAndInstallPremiere = DropCutApi.MakeGradientButton("INSTALAR DROPCUT NO PREMIERE PRO →", 42);
+    btnApplyAndInstallPremiere.Click += OnInstallPremiereClick;
+    sp.Children.Add(btnApplyAndInstallPremiere);
 
     var rowBtns = new Grid { Margin = new Thickness(0, 7, 0, 0) };
     rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+    rowBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(105) });
 
-    btnSkipPacks = DropCutApi.MakeDarkButton("Configurar depois no Premiere", 31, "#333846");
-    btnSkipPacks.Click += delegate {
-      txtPostStatus.Foreground = DropCutApi.Brush("#10B981");
-      txtPostStatus.Text = "Tudo certo! Voce pode abrir o Premiere Pro > Janela > Extensoes > DropCut e configurar suas pastas la dentro.";
-    };
-    Grid.SetColumn(btnSkipPacks, 0);
-
-    var btnUninstPost = DropCutApi.MakeDarkButton("Desinstalar", 31, "#4B2228");
+    var btnUninstPost = DropCutApi.MakeDarkButton("Desinstalar DropCut deste computador", 31, "#4B2228");
     btnUninstPost.Foreground = DropCutApi.Brush("#FCA5A5");
     btnUninstPost.Click += delegate {
       if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Studio?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
@@ -1074,16 +1219,19 @@ public class DropCutStudioWindow : Window {
         this.Close();
       }
     };
-    Grid.SetColumn(btnUninstPost, 2);
+    Grid.SetColumn(btnUninstPost, 0);
 
-    btnCloseFinal = DropCutApi.MakeDarkButton("Concluir", 31, "#333846");
+    var btnCloseFinal = DropCutApi.MakeDarkButton("Fechar", 31, "#333846");
     btnCloseFinal.Click += delegate { this.Close(); };
-    Grid.SetColumn(btnCloseFinal, 4);
+    Grid.SetColumn(btnCloseFinal, 2);
 
-    rowBtns.Children.Add(btnSkipPacks);
     rowBtns.Children.Add(btnUninstPost);
     rowBtns.Children.Add(btnCloseFinal);
     sp.Children.Add(rowBtns);
+
+    // Hidden compatibility placeholder for legacy feedback field
+    txtFeedbackMsg = new TextBox { Visibility = Visibility.Collapsed };
+    btnSendFeedback = new Button { Visibility = Visibility.Collapsed };
 
     scroll.Content = sp;
     panel.Child = scroll;
@@ -1093,10 +1241,10 @@ public class DropCutStudioWindow : Window {
   private Grid BuildFolderPickerRow(TextBox targetBox) {
     var g = new Grid();
     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
     Grid.SetColumn(targetBox, 0);
-    var btnBrowse = DropCutApi.MakeDarkButton("Escolher Pasta...", 34, "#333846");
+    var btnBrowse = DropCutApi.MakeDarkButton("Pasta...", 34, "#333846");
     btnBrowse.Click += delegate {
       using (var dlg = new System.Windows.Forms.FolderBrowserDialog()) {
         dlg.Description = "Escolha sua pasta de efeitos";
@@ -1114,7 +1262,7 @@ public class DropCutStudioWindow : Window {
   private Border BuildResultPopupOverlay() {
     var backdrop = new Border {
       Visibility = Visibility.Collapsed,
-      Background = new SolidColorBrush(Color.FromArgb(215, 11, 12, 14)),
+      Background = new SolidColorBrush(Color.FromArgb(220, 11, 12, 14)),
       CornerRadius = new CornerRadius(13)
     };
     var card = new Border {
@@ -1122,21 +1270,32 @@ public class DropCutStudioWindow : Window {
       VerticalAlignment = VerticalAlignment.Center,
       HorizontalAlignment = HorizontalAlignment.Center,
       Background = DropCutApi.Brush("#16181D"),
-      BorderBrush = DropCutApi.Brush("#F59E0B"),
+      BorderBrush = DropCutApi.Brush("#10B981"),
       BorderThickness = new Thickness(1.2),
-      CornerRadius = new CornerRadius(12),
+      CornerRadius = new CornerRadius(10),
       Padding = new Thickness(22)
     };
     var sp = new StackPanel();
-    modalTitle = new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#F3F4F6"), Margin = new Thickness(0, 0, 0, 8) };
-    modalBody = new TextBlock { FontSize = 12, Foreground = DropCutApi.Brush("#9CA3AF"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) };
-    var btnOk = DropCutApi.MakeGradientButton("Abrir Tela de Boas-vindas & Configuração  →", 38);
-    btnOk.Click += delegate {
+    modalTitle = new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold, Foreground = DropCutApi.Brush("#34D399"), Margin = new Thickness(0, 0, 0, 8) };
+    modalBody = new TextBlock { FontSize = 12, Foreground = DropCutApi.Brush("#D1D5DB"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) };
+
+    btnModalOpenPremiere = DropCutApi.MakeGradientButton("Abrir Adobe Premiere Pro →", 38);
+    btnModalOpenPremiere.Click += delegate {
+      try { DropCutApi.PostJson("/api/v1/beta/open-premiere", "{}", 4000); } catch {}
       backdrop.Visibility = Visibility.Collapsed;
+      this.Close();
     };
     sp.Children.Add(modalTitle);
     sp.Children.Add(modalBody);
-    sp.Children.Add(btnOk);
+    sp.Children.Add(btnModalOpenPremiere);
+
+    btnModalClose = DropCutApi.MakeDarkButton("Fechar", 34, "#333846");
+    btnModalClose.Margin = new Thickness(0, 8, 0, 0);
+    btnModalClose.Click += delegate {
+      backdrop.Visibility = Visibility.Collapsed;
+    };
+    sp.Children.Add(btnModalClose);
+
     card.Child = sp;
     backdrop.Child = card;
     return backdrop;
@@ -1158,7 +1317,7 @@ public class DropCutStudioWindow : Window {
     t.Start();
   }
 
-  public static void InstallPayloadCore(Action<double, string> reportProgress) {
+  public static void InstallEngineCoreOnly(Action<double, string> reportProgress) {
     string dest = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DropCut");
     string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
     string tempZip = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dropcut_beta_payload_" + Guid.NewGuid().ToString("N") + ".zip");
@@ -1180,7 +1339,7 @@ public class DropCutStudioWindow : Window {
       }
       Directory.CreateDirectory(dest);
 
-      if (reportProgress != null) reportProgress(38, "Extraindo DropCut Engine AI, FFmpeg e modelos neurais...");
+      if (reportProgress != null) reportProgress(40, "Extraindo DropCut Engine AI, FFmpeg e modelos neurais...");
       using (ZipArchive archive = ZipFile.OpenRead(tempZip)) {
         foreach (ZipArchiveEntry entry in archive.Entries) {
           if (string.IsNullOrEmpty(entry.Name)) continue;
@@ -1191,20 +1350,12 @@ public class DropCutStudioWindow : Window {
         }
       }
 
-      // Verify FFmpeg was extracted intact (guards against Windows Defender / AV partial block)
       string ffmpegCheck = System.IO.Path.Combine(dest, "engine", "node_modules", "ffmpeg-static", "ffmpeg.exe");
       if (!File.Exists(ffmpegCheck) || new FileInfo(ffmpegCheck).Length < 1000000) {
         throw new Exception("O arquivo ffmpeg.exe nao foi extraido ou foi removido pelo antivirus/Windows Defender. Libere a pasta %LOCALAPPDATA%\\\\DropCut e instale novamente.");
       }
 
-      if (reportProgress != null) reportProgress(66, "Instalando plugin silenciosamente no Adobe Premiere Pro...");
-      string ccxPath = System.IO.Path.Combine(dest, "DropCut-Premiere.ccx");
-      string pluginErr = InstallPremierePluginSilently(ccxPath);
-      if (!string.IsNullOrEmpty(pluginErr)) {
-        throw new Exception("Falha ao registrar plugin no Premiere: " + pluginErr);
-      }
-
-      if (reportProgress != null) reportProgress(82, "Criando atalho DropCut Studio e desinstalador no Windows...");
+      if (reportProgress != null) reportProgress(72, "Criando atalho DropCut Studio e registro do Windows...");
       string vbsSrc = System.IO.Path.Combine(dest, "DropCut-Engine-Silent.vbs");
       string vbsStartup = System.IO.Path.Combine(startup, "DropCutEngine.vbs");
       if (File.Exists(vbsSrc)) {
@@ -1216,8 +1367,8 @@ public class DropCutStudioWindow : Window {
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta", false); } catch {}
         using (var uk = Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutStudio")) {
           if (uk != null) {
-            uk.SetValue("DisplayName", "DropCut Studio v1.2 by @rogerhenriqueofficial");
-            uk.SetValue("DisplayVersion", "1.2.0");
+            uk.SetValue("DisplayName", "DropCut Studio v1.3 by @rogerhenriqueofficial");
+            uk.SetValue("DisplayVersion", "1.3.0");
             uk.SetValue("Publisher", "@rogerhenriqueofficial");
             uk.SetValue("DisplayIcon", loginExe + ",0");
             uk.SetValue("UninstallString", "\\"" + loginExe + "\\" --uninstall");
@@ -1227,9 +1378,9 @@ public class DropCutStudioWindow : Window {
         }
       } catch {}
 
-      if (reportProgress != null) reportProgress(94, "Conectando ao DropCut Engine (127.0.0.1:48720)...");
+      if (reportProgress != null) reportProgress(90, "Iniciando DropCut Engine (127.0.0.1:48720)...");
       DropCutApi.EnsureEngineRunning();
-      bool engineOk = DropCutApi.WaitForEngine(5000);
+      bool engineOk = DropCutApi.WaitForEngine(6000);
       if (!engineOk) {
         throw new Exception("O motor local demorou para responder. Verifique se algo bloqueou o node.exe.");
       }
@@ -1238,21 +1389,34 @@ public class DropCutStudioWindow : Window {
     }
   }
 
+  public static void InstallPayloadCore(Action<double, string> reportProgress) {
+    InstallEngineCoreOnly(reportProgress);
+    string dest = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DropCut");
+    string ccxPath = System.IO.Path.Combine(dest, "DropCut-Premiere.ccx");
+    string pluginErr = InstallPremierePluginSilently(ccxPath);
+    if (!string.IsNullOrEmpty(pluginErr)) {
+      throw new Exception("Falha ao registrar plugin no Premiere: " + pluginErr);
+    }
+  }
+
   private void RunInstallation() {
     try {
-      InstallPayloadCore(SetProgress);
+      InstallEngineCoreOnly(SetProgress);
+      SetProgress(100, "Motor preparado! Avancando para Login...");
+      string stJson = "";
+      try { stJson = DropCutApi.Get("/api/v1/beta/status"); } catch {}
+      bool alreadyAuth = DropCutApi.ReadBool(stJson, "authenticated") && !DropCutApi.ReadBool(stJson, "expired") && !DropCutApi.ReadBool(stJson, "kicked");
 
-      SetProgress(100, "DropCut Studio v1.2 instalado com sucesso!");
       this.Dispatcher.BeginInvoke((Action)delegate {
         viewIntro.Visibility = Visibility.Collapsed;
-        viewPost.Visibility = Visibility.Visible;
-        modalTitle.Foreground = DropCutApi.Brush("#34D399");
-        modalTitle.Text = "✅ DropCut Studio v1.2 instalado com sucesso!";
-        modalBody.Text =
-          "O motor DropCut AI e o plugin do Adobe Premiere Pro foram instalados sem erros.\\n\\n" +
-          "Voce tambem pode abrir depois manualmente pelo icone 'DropCut Studio' na Area de Trabalho ou direto no Premiere Pro em Janela > Extensoes > DropCut.";
-        modalOverlay.Visibility = Visibility.Visible;
-        RefreshPostInstallState();
+        if (alreadyAuth) {
+          viewLogin.Visibility = Visibility.Collapsed;
+          viewPost.Visibility = Visibility.Visible;
+          RefreshPostInstallState();
+        } else {
+          viewLogin.Visibility = Visibility.Visible;
+          viewPost.Visibility = Visibility.Collapsed;
+        }
       });
     } catch (Exception ex) {
       this.Dispatcher.BeginInvoke((Action)delegate {
@@ -1262,6 +1426,7 @@ public class DropCutStudioWindow : Window {
         modalTitle.Foreground = DropCutApi.Brush("#F87171");
         modalTitle.Text = "❌ Erro durante a instalacao";
         modalBody.Text = "Detalhes do erro:\\n" + ex.Message + "\\n\\nTente fechar o Adobe Premiere Pro e executar novamente.";
+        btnModalOpenPremiere.Visibility = Visibility.Collapsed;
         modalOverlay.Visibility = Visibility.Visible;
       });
     }
@@ -1348,8 +1513,6 @@ public class DropCutStudioWindow : Window {
   }
 
   public void RefreshPostInstallState() {
-    txtPostStatus.Foreground = DropCutApi.Brush("#7DD3FC");
-    txtPostStatus.Text = "Verificando status da licenca e preferencias...";
     var t = new Thread(delegate() {
       DropCutApi.EnsureEngineRunning();
       string stJson = "";
@@ -1373,109 +1536,253 @@ public class DropCutStudioWindow : Window {
     }
 
     if (string.IsNullOrEmpty(stJson)) {
-      txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-      txtPostStatus.Text = "Engine iniciando... Voce tambem pode ativar direto dentro do Premiere.";
+      viewLogin.Visibility = Visibility.Visible;
+      viewPost.Visibility = Visibility.Collapsed;
+      txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+      txtLoginStatus.Text = "Motor local iniciando... Tente clicar em Entrar novamente.";
       return;
     }
 
     bool auth = DropCutApi.ReadBool(stJson, "authenticated");
     bool expired = DropCutApi.ReadBool(stJson, "expired");
+    bool kicked = DropCutApi.ReadBool(stJson, "kicked");
     bool owner = DropCutApi.ReadBool(stJson, "owner");
+    string email = DropCutApi.ReadString(stJson, "email");
     string label = DropCutApi.ReadString(stJson, "testerLabel");
     if (string.IsNullOrEmpty(label)) label = DropCutApi.ReadString(stJson, "testerName");
-    double remMs = DropCutApi.ReadDouble(stJson, "remainingMs");
+    double lifetimeNum = DropCutApi.ReadDouble(stJson, "lifetimeNumber");
+    string device = DropCutApi.ReadString(stJson, "deviceName");
     string err = DropCutApi.ReadString(stJson, "error");
 
-    if (auth && !expired) {
-      boxLoginInputs.Visibility = Visibility.Collapsed;
-      boxActiveBanner.Visibility = Visibility.Visible;
-      boxFeedback.Visibility = Visibility.Visible;
-      double hrsRem = remMs / 3600000.0;
-      string timeText = owner
-        ? "Vitalicio (Criador)"
-        : hrsRem >= 24.0 * 365.0 * 5.0
-          ? "Vitalicio (PRO)"
-          : hrsRem >= 48.0
-            ? Math.Round(hrsRem / 24.0).ToString("0") + " dias restantes"
-            : hrsRem.ToString("0.0") + "h restantes";
-      txtActiveSummary.Text = "✅ DropCut Studio liberado neste computador!\\nTitular: " +
-        (string.IsNullOrEmpty(label) ? "Cliente PRO" : label) + "  |  Licenca: " + timeText +
-        "\\nAbra o Adobe Premiere Pro -> Janela -> Extensoes -> DropCut.";
-      btnApplyAndLogin.Content = "Salvar Preferencias Offline  ✓";
+    if (auth && !expired && !kicked) {
+      viewIntro.Visibility = Visibility.Collapsed;
+      viewLogin.Visibility = Visibility.Collapsed;
+      viewPost.Visibility = Visibility.Visible;
+      string planTag = owner
+        ? "Criador"
+        : (lifetimeNum > 0 ? "Vitalício #" + ((int)lifetimeNum).ToString("000") + "/300" : "Conta Ativa");
+      txtActiveSummary.Text =
+        "E-mail: " + (string.IsNullOrEmpty(email) ? label : email) +
+        "  •  Plano: " + planTag +
+        (string.IsNullOrEmpty(device) ? "" : "  •  PC: " + device);
       txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
-      txtPostStatus.Text = "Licenca validada! Configure seus packs acima se desejar e abra o Premiere Pro.";
+      txtPostStatus.Text = "Login confirmado! Agora clique abaixo para instalar o DropCut no Adobe Premiere Pro.";
     } else {
-      boxLoginInputs.Visibility = Visibility.Visible;
-      boxActiveBanner.Visibility = Visibility.Collapsed;
-      boxFeedback.Visibility = Visibility.Collapsed;
-      if (expired && !string.IsNullOrEmpty(err)) {
-        txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-        txtPostStatus.Text = err;
+      viewIntro.Visibility = Visibility.Collapsed;
+      viewLogin.Visibility = Visibility.Visible;
+      viewPost.Visibility = Visibility.Collapsed;
+      if ((kicked || expired) && !string.IsNullOrEmpty(err)) {
+        txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+        txtLoginStatus.Text = err;
       } else {
-        txtPostStatus.Foreground = DropCutApi.Brush("#94A3B8");
-        txtPostStatus.Text = "Digite seu nome + chave de licenca e clique abaixo para salvar e ativar.";
+        txtLoginStatus.Foreground = DropCutApi.Brush("#9CA3AF");
+        txtLoginStatus.Text = "Entre com o e-mail da compra e senha para liberar a instalação.";
       }
     }
   }
 
-  private void OnApplyAndActivateClick(object sender, RoutedEventArgs e) {
-    bool doSfx = chkSfxOffline.IsChecked == true;
-    bool doOv = chkOvOffline.IsChecked == true;
-    string sfxDir = txtCustomSfxDir.Text.Trim();
-    string ovDir = txtCustomOvDir.Text.Trim();
-    string name = txtUserName.Text.Trim();
-    string code = txtBetaCode.Text.Trim().ToUpperInvariant();
-    bool needLogin = boxLoginInputs.Visibility == Visibility.Visible;
-
-    if (needLogin && string.IsNullOrEmpty(code)) {
-      txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-      txtPostStatus.Text = "Digite sua Chave de Licenca para ativar (ou clique em 'Configurar depois dentro do plugin').";
+  private void OnLoginSubmitClick(object sender, RoutedEventArgs e) {
+    string email = txtLoginEmail.Text.Trim();
+    string pass = pwdLoginPass.Password;
+    if (string.IsNullOrEmpty(email)) {
+      txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+      txtLoginStatus.Text = "Digite o e-mail usado na compra.";
+      return;
+    }
+    if (string.IsNullOrEmpty(pass) && email.Contains("@")) {
+      txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+      txtLoginStatus.Text = "Digite sua senha (ou use a aba 1º Acesso / Criar Senha).";
       return;
     }
 
-    btnApplyAndLogin.IsEnabled = false;
-    txtPostStatus.Foreground = DropCutApi.Brush("#7DD3FC");
-    txtPostStatus.Text = doOv
-      ? "Preparando packs offline (incluindo render de Overlays 1080p) e validando acesso..."
-      : "Salvando pastas e validando acesso no servidor...";
+    btnLoginSubmit.IsEnabled = false;
+    txtLoginStatus.Foreground = DropCutApi.Brush("#7DD3FC");
+    txtLoginStatus.Text = "Autenticando conta e vinculando este computador...";
 
     var t = new Thread(delegate() {
       string stResp = "";
       string errMsg = "";
       try {
         DropCutApi.EnsureEngineRunning();
+        string body = "{\\"email\\":\\"" + DropCutApi.EscapeJson(email) + "\\",\\"password\\":\\"" + DropCutApi.EscapeJson(pass) + "\\"}";
+        stResp = DropCutApi.PostJson("/api/v1/beta/activate", body, 20000);
+      } catch (Exception ex) {
+        errMsg = ex.Message;
+      }
+
+      this.Dispatcher.BeginInvoke((Action)delegate {
+        btnLoginSubmit.IsEnabled = true;
+        if (!string.IsNullOrEmpty(errMsg)) {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+          txtLoginStatus.Text = "Erro de conexão: " + errMsg;
+          return;
+        }
+        if (!DropCutApi.ReadBool(stResp, "authenticated")) {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+          string apiErr = DropCutApi.ReadString(stResp, "error");
+          txtLoginStatus.Text = string.IsNullOrEmpty(apiErr) ? "E-mail ou senha incorretos." : apiErr;
+          return;
+        }
+        ApplyState(stResp, "");
+      });
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  private void OnSendCodeClick(object sender, RoutedEventArgs e) {
+    string email = txtResetEmail.Text.Trim();
+    if (string.IsNullOrEmpty(email) || !email.Contains("@")) {
+      txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+      txtLoginStatus.Text = "Digite um e-mail válido para enviar o código.";
+      return;
+    }
+    btnSendCode.IsEnabled = false;
+    txtLoginStatus.Foreground = DropCutApi.Brush("#7DD3FC");
+    txtLoginStatus.Text = "Enviando código de 6 dígitos para " + email + "...";
+    var t = new Thread(delegate() {
+      string resp = "";
+      string err = "";
+      try {
+        DropCutApi.EnsureEngineRunning();
+        resp = DropCutApi.PostJson("/api/v1/beta/request-code", "{\\"email\\":\\"" + DropCutApi.EscapeJson(email) + "\\"}", 20000);
+      } catch (Exception ex) { err = ex.Message; }
+      this.Dispatcher.BeginInvoke((Action)delegate {
+        btnSendCode.IsEnabled = true;
+        if (!string.IsNullOrEmpty(err) || !DropCutApi.ReadBool(resp, "ok")) {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+          string apiErr = DropCutApi.ReadString(resp, "error");
+          txtLoginStatus.Text = !string.IsNullOrEmpty(apiErr) ? apiErr : (!string.IsNullOrEmpty(err) ? err : "E-mail não encontrado.");
+        } else {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#34D399");
+          string msg = DropCutApi.ReadString(resp, "message");
+          txtLoginStatus.Text = string.IsNullOrEmpty(msg) ? "Código enviado! Verifique seu e-mail." : msg;
+        }
+      });
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  private void OnResetPasswordSubmitClick(object sender, RoutedEventArgs e) {
+    string email = txtResetEmail.Text.Trim();
+    string code = txtResetCode.Text.Trim();
+    string newPass = pwdResetNew.Password;
+    if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(code) || newPass.Length < 6) {
+      txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+      txtLoginStatus.Text = "Preencha e-mail, código de 6 dígitos e nova senha (mínimo 6 caracteres).";
+      return;
+    }
+    btnResetSubmit.IsEnabled = false;
+    txtLoginStatus.Foreground = DropCutApi.Brush("#7DD3FC");
+    txtLoginStatus.Text = "Salvando senha e conectando este computador...";
+    var t = new Thread(delegate() {
+      string stResp = "";
+      string err = "";
+      try {
+        DropCutApi.EnsureEngineRunning();
+        string rBody = "{\\"email\\":\\"" + DropCutApi.EscapeJson(email) + "\\",\\"code\\":\\"" + DropCutApi.EscapeJson(code) + "\\",\\"newPassword\\":\\"" + DropCutApi.EscapeJson(newPass) + "\\"}";
+        string r1 = DropCutApi.PostJson("/api/v1/beta/reset-password", rBody, 20000);
+        if (!DropCutApi.ReadBool(r1, "ok")) {
+          err = DropCutApi.ReadString(r1, "error");
+          if (string.IsNullOrEmpty(err)) err = "Código inválido ou expirado.";
+        } else {
+          string aBody = "{\\"email\\":\\"" + DropCutApi.EscapeJson(email) + "\\",\\"password\\":\\"" + DropCutApi.EscapeJson(newPass) + "\\"}";
+          stResp = DropCutApi.PostJson("/api/v1/beta/activate", aBody, 20000);
+        }
+      } catch (Exception ex) { err = ex.Message; }
+      this.Dispatcher.BeginInvoke((Action)delegate {
+        btnResetSubmit.IsEnabled = true;
+        if (!string.IsNullOrEmpty(err)) {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#F87171");
+          txtLoginStatus.Text = err;
+          return;
+        }
+        if (DropCutApi.ReadBool(stResp, "authenticated")) {
+          ApplyState(stResp, "");
+        } else {
+          txtLoginStatus.Foreground = DropCutApi.Brush("#34D399");
+          txtLoginStatus.Text = "Senha salva! Agora clique na aba Entrar.";
+          ShowLoginTab(false);
+          txtLoginEmail.Text = email;
+        }
+      });
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  private void OnLogoutClick(object sender, RoutedEventArgs e) {
+    btnLogoutPost.IsEnabled = false;
+    var t = new Thread(delegate() {
+      try { DropCutApi.PostJson("/api/v1/beta/logout", "{}", 10000); } catch {}
+      this.Dispatcher.BeginInvoke((Action)delegate {
+        btnLogoutPost.IsEnabled = true;
+        viewPost.Visibility = Visibility.Collapsed;
+        viewLogin.Visibility = Visibility.Visible;
+        txtLoginStatus.Foreground = DropCutApi.Brush("#34D399");
+        txtLoginStatus.Text = "Você saiu da conta neste computador.";
+      });
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+
+  private void OnInstallPremiereClick(object sender, RoutedEventArgs e) {
+    bool doSfx = chkSfxOffline.IsChecked == true;
+    bool doOv = chkOvOffline.IsChecked == true;
+    string sfxDir = txtCustomSfxDir.Text.Trim();
+    string ovDir = txtCustomOvDir.Text.Trim();
+
+    btnApplyAndInstallPremiere.IsEnabled = false;
+    txtPostStatus.Foreground = DropCutApi.Brush("#7DD3FC");
+    txtPostStatus.Text = doOv
+      ? "Preparando SFX + Overlays 1080p e instalando DropCut no Adobe Premiere Pro..."
+      : "Instalando extensão UXP oficial do DropCut no Adobe Premiere Pro...";
+
+    var t = new Thread(delegate() {
+      string errMsg = "";
+      try {
+        DropCutApi.EnsureEngineRunning();
         string prefBody = "{\\"customSfxDir\\":\\"" + DropCutApi.EscapeJson(sfxDir) + "\\",\\"customOverlayDir\\":\\"" + DropCutApi.EscapeJson(ovDir) + "\\"}";
         DropCutApi.PostJson("/api/v1/beta/library-prefs", prefBody, 15000);
 
-        string packBody = "{\\"prepareSfx\\":" + (doSfx ? "true" : "false") + ",\\"prepareOverlays\\":" + (doOv ? "true" : "false") + "}";
-        DropCutApi.PostJson("/api/v1/beta/prepare-packs", packBody, 120000);
+        if (doSfx || doOv) {
+          string packBody = "{\\"prepareSfx\\":" + (doSfx ? "true" : "false") + ",\\"prepareOverlays\\":" + (doOv ? "true" : "false") + "}";
+          DropCutApi.PostJson("/api/v1/beta/prepare-packs", packBody, 120000);
+        }
 
-        if (needLogin) {
-          string actBody = "{\\"code\\":\\"" + DropCutApi.EscapeJson(code) + "\\",\\"testerName\\":\\"" + DropCutApi.EscapeJson(name) + "\\"}";
-          stResp = DropCutApi.PostJson("/api/v1/beta/activate", actBody, 20000);
-        } else {
-          stResp = DropCutApi.Get("/api/v1/beta/status");
+        string dest = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DropCut");
+        string ccxPath = System.IO.Path.Combine(dest, "DropCut-Premiere.ccx");
+        string pluginErr = InstallPremierePluginSilently(ccxPath);
+        if (!string.IsNullOrEmpty(pluginErr)) {
+          errMsg = pluginErr;
         }
       } catch (Exception ex) {
         errMsg = ex.Message;
       }
 
       this.Dispatcher.BeginInvoke((Action)delegate {
-        btnApplyAndLogin.IsEnabled = true;
+        btnApplyAndInstallPremiere.IsEnabled = true;
         if (!string.IsNullOrEmpty(errMsg)) {
           txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-          txtPostStatus.Text = "Erro: " + errMsg;
+          txtPostStatus.Text = "Erro ao instalar no Premiere: " + errMsg;
+          modalTitle.Foreground = DropCutApi.Brush("#F87171");
+          modalTitle.Text = "❌ Erro ao instalar no Premiere";
+          modalBody.Text = errMsg + "\\n\\nFeche o Adobe Premiere Pro se estiver aberto e tente novamente.";
+          btnModalOpenPremiere.Visibility = Visibility.Collapsed;
+          modalOverlay.Visibility = Visibility.Visible;
           return;
         }
-        if (needLogin && !DropCutApi.ReadBool(stResp, "authenticated")) {
-          txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-          string apiErr = DropCutApi.ReadString(stResp, "error");
-          txtPostStatus.Text = string.IsNullOrEmpty(apiErr) ? "Codigo invalido ou bloqueado." : apiErr;
-          return;
-        }
-        ApplyState(stResp, "");
         txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
-        txtPostStatus.Text = "✅ Tudo salvo e liberado! Agora abra o Adobe Premiere Pro -> Janela -> Extensoes -> DropCut.";
+        txtPostStatus.Text = "✅ Plugin instalado com sucesso! Abra o Adobe Premiere Pro.";
+        modalTitle.Foreground = DropCutApi.Brush("#34D399");
+        modalTitle.Text = "✅ Plugin instalado com sucesso!";
+        modalBody.Text =
+          "O DropCut Studio v1.3 foi instalado no Adobe Premiere Pro e sua conta já está logada automaticamente!\\n\\n" +
+          "Para usar: feche esta janela e abra no Premiere em Janela > Extensões > DropCut.";
+        btnModalOpenPremiere.Visibility = Visibility.Visible;
+        modalOverlay.Visibility = Visibility.Visible;
       });
     });
     t.IsBackground = true;
@@ -1670,15 +1977,15 @@ class DropCutInstallerProgram {
         System.Threading.Thread.Sleep(900);
         DropCutStudioWindow.InstallPayloadCore(delegate {});
         System.Windows.MessageBox.Show(
-          "DropCut Studio v1.2 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua licença e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
-          "DropCut Studio v1.2 — Atualização Concluída",
+          "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua conta e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
+          "DropCut Studio v1.3 — Atualização Concluída",
           System.Windows.MessageBoxButton.OK,
           System.Windows.MessageBoxImage.Information
         );
       } catch (Exception ex) {
         System.Windows.MessageBox.Show(
           "Erro ao aplicar atualização automática: " + ex.Message + "\\n\\nFeche o Premiere e execute o instalador normalmente.",
-          "DropCut Studio v1.2 — Atualização",
+          "DropCut Studio v1.3 — Atualização",
           System.Windows.MessageBoxButton.OK,
           System.Windows.MessageBoxImage.Warning
         );
