@@ -9,7 +9,7 @@ export function renderLocalActivatePage(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DropCut Studio v1.0 — Configuração Inicial</title>
+<title>DropCut Studio — Configuração Inicial</title>
 <style>
   :root {
     --bg-root: #111215;
@@ -285,7 +285,7 @@ export function renderLocalActivatePage(): string {
           <span class="win-dot min"></span>
           <span class="win-dot max"></span>
         </div>
-        <span class="win-title">DropCut_Studio_v1.0_Setup — Configuração Inicial</span>
+        <span class="win-title">DropCut_Studio_Setup — Configuração Inicial</span>
         <span class="win-step-pill">✓ Plugin Instalado</span>
       </div>
 
@@ -318,8 +318,8 @@ export function renderLocalActivatePage(): string {
                 </svg>
               </div>
               <div>
-                <h1 class="welcome-title">Bem-vindo ao DropCut Studio v1.0!</h1>
-                <p class="welcome-sub">Configure sua biblioteca offline e ative seu acesso no Premiere Pro.</p>
+                <h1 class="welcome-title">Bem-vindo ao DropCut Studio!</h1>
+                <p class="welcome-sub">Configure sua biblioteca offline e ative sua licença oficial no Premiere Pro.</p>
               </div>
             </div>
             <span class="welcome-badge">Etapa 2 de 2</span>
@@ -353,8 +353,8 @@ export function renderLocalActivatePage(): string {
 
           <div id="view-login" class="block-card">
             <div class="block-header">
-              <span class="block-title">Bloco 2 — Ativação de Acesso</span>
-              <span class="block-tag">Beta 48h / Licença</span>
+              <span class="block-title">Bloco 2 — Ativação de Licença</span>
+              <span class="block-tag">Licença Oficial PRO</span>
             </div>
             <div class="side-inputs">
               <div class="field-group">
@@ -363,10 +363,10 @@ export function renderLocalActivatePage(): string {
               </div>
               <div class="field-group">
                 <label class="field-label" for="inp-code">Código / Chave de Acesso</label>
-                <input id="inp-code" class="text-input" type="text" placeholder="DCW1-8F3K9A" style="text-transform:uppercase;font-weight:700;font-family:var(--font-mono);color:var(--accent-amber-hover);">
+                <input id="inp-code" class="text-input" type="text" placeholder="DC-XXXXXX" style="text-transform:uppercase;font-weight:700;font-family:var(--font-mono);color:var(--accent-amber-hover);">
               </div>
             </div>
-            <button id="btn-activate" class="btn-cta-amber" type="button">ATIVAR ACESSO DROPCUT v1.0 →</button>
+            <button id="btn-activate" class="btn-cta-amber" type="button">ATIVAR LICENÇA DROPCUT STUDIO →</button>
           </div>
 
           <div id="view-active" class="hide" style="display:none;flex-direction:column;gap:10px;">
@@ -374,7 +374,7 @@ export function renderLocalActivatePage(): string {
 
             <div class="block-card">
               <div class="block-header">
-                <span class="block-title">Feedback Rápido Beta</span>
+                <span class="block-title">Suporte &amp; Sugestões</span>
                 <span class="block-tag">@rogerhenriqueofficial</span>
               </div>
               <div class="side-inputs">
@@ -419,9 +419,16 @@ export function renderLocalActivatePage(): string {
       viewLogin.classList.add("hide");
       viewActive.style.display = "flex";
       viewActive.classList.remove("hide");
-      var hrs = st.owner ? "Ilimitado (Dono)" : (Math.max(0, st.remainingMs || 0) / 3600000).toFixed(1) + "h restantes";
-      activeSummary.innerHTML = "✅ <b>DropCut liberado neste computador!</b><br>Testador: <b>" +
-        (st.testerLabel || st.testerName || st.code || "Beta") + "</b> &bull; Tempo restante: <b>" + hrs + "</b>";
+      var hrsCount = Math.max(0, st.remainingMs || 0) / 3600000;
+      var hrs = st.owner
+        ? "Vitalício (Criador)"
+        : hrsCount >= 24 * 365 * 5
+          ? "Vitalício (PRO)"
+          : hrsCount >= 48
+            ? Math.round(hrsCount / 24) + " dias restantes"
+            : hrsCount.toFixed(1) + "h restantes";
+      activeSummary.innerHTML = "✅ <b>DropCut Studio liberado neste computador!</b><br>Titular: <b>" +
+        (st.testerLabel || st.testerName || st.code || "PRO") + "</b> &bull; Licença: <b>" + hrs + "</b>";
     } else {
       viewLogin.classList.remove("hide");
       viewActive.style.display = "none";
@@ -452,7 +459,7 @@ export function renderLocalActivatePage(): string {
     var btn = this;
     var name = document.getElementById("inp-name").value.trim();
     var code = document.getElementById("inp-code").value.trim().toUpperCase();
-    if (!code) { showMsg("Digite o código de acesso Beta antes de continuar.", "err"); return; }
+    if (!code) { showMsg("Digite sua chave de licença antes de continuar.", "err"); return; }
     btn.disabled = true;
     msgBox.className = "box hide";
     try {

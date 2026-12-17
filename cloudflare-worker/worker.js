@@ -11,10 +11,10 @@ const KV_CATALOG_KEY = "cfg:keys";
 const KV_RELEASE_KEY = "cfg:release";
 
 const DEFAULT_RELEASE = {
-  version: "1.1.0",
-  notes: "Auto Edit preciso (anti-tremor, camera baixa + Decupagem Completa e apagar brutos), Multicam ate 50 cameras com sync HQ 12kHz e Update 1-Clique Win/Mac.",
-  winUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.1.0/DropCut-Beta-Setup-Win64.exe",
-  macUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.1.0/DropCut-Beta-Mac.dmg",
+  version: "1.2.0",
+  notes: "Versao Oficial de Lancamento DropCut Studio v1.2.0: Auto Edit IA preciso + Decupagem Completa + Apagar brutos, Multicam ate 50 cameras HQ 12kHz, e Update 1-Clique Win/Mac.",
+  winUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.2.0/DropCut-Setup-Win64.exe",
+  macUrl: "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.2.0/DropCut-Mac.dmg",
 };
 
 const DEFAULT_KEYS = {
@@ -337,16 +337,16 @@ export default {
       const action = String(body.action || "").trim();
 
       if (action === "generate") {
-        const label = String(body.label || "Testador Beta").trim().slice(0, 60) || "Testador Beta";
+        const label = String(body.label || "Cliente PRO").trim().slice(0, 60) || "Cliente PRO";
         const expectedOs = normalizeOs(body.expectedOs || "any");
-        const hours = Math.max(1, Math.min(24 * 365, Math.round(Number(body.hours || 48))));
-        const enforceCap = body.enforceCap !== false;
+        const hours = Math.max(1, Math.min(24 * 365 * 100, Math.round(Number(body.hours || 24 * 365 * 100))));
+        const enforceCap = body.enforceCap === true;
 
         if (enforceCap && Object.keys(catalog).length >= 5) {
           return json(
             {
               ok: false,
-              error: "Limite de 5 testadores atingido! Exclua uma vaga antiga abaixo ou desmarque 'Limitar a 5 vagas'.",
+              error: "Limite de 5 vagas atingido! Desmarque a trava de limite para liberar mais licenças.",
             },
             400
           );
@@ -462,9 +462,10 @@ export default {
       for (const code of Object.keys(catalog)) {
         const spec = catalog[code];
         const rec = await kv.get(`lic:${code}`, "json");
-        const hours = Number(spec.hours || 48);
+        const hours = Number(spec.hours || 24 * 365 * 100);
+        const isLifetime = hours >= 24 * 365 * 10;
         let state = "unused";
-        let status = `Não usado (${hours}h ao ativar)`;
+        let status = isLifetime ? "Não usado (Vitalício)" : `Não usado (${hours >= 48 ? Math.round(hours / 24) + "d" : hours + "h"} ao ativar)`;
 
         if (rec) {
           if (rec.revoked) {
@@ -477,7 +478,12 @@ export default {
             expiredOrRevokedCount++;
           } else {
             state = "active";
-            status = `Ativo (${((Number(rec.expiresAt) - now) / 3600000).toFixed(1)}h restantes)`;
+            const remHrs = (Number(rec.expiresAt) - now) / 3600000;
+            status = remHrs >= 24 * 365 * 10
+              ? "Ativo (Vitalício)"
+              : remHrs >= 48
+                ? `Ativo (${Math.round(remHrs / 24)}d restantes)`
+                : `Ativo (${remHrs.toFixed(1)}h restantes)`;
             activeCount++;
           }
         } else {
@@ -576,7 +582,7 @@ export default {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DropCut Beta — Painel Admin</title>
+<title>DropCut Studio — Painel Comercial de Licenças</title>
 <style>
   *{box-sizing:border-box}
   body{font-family:Segoe UI,system-ui,sans-serif;background:#070b14;color:#f8fafc;padding:20px;max-width:1100px;margin:auto;line-height:1.45}
@@ -616,22 +622,22 @@ export default {
 </style>
 </head>
 <body>
-  <h1>DropCut Beta — Controle de Testadores &amp; Feedbacks</h1>
-  <p class="sub">A validade de cada código começa a contar somente quando o testador ativa pela 1ª vez no Premiere, travando no 1º computador usado.</p>
+  <h1>DropCut Studio — Controle de Licenças &amp; Suporte</h1>
+  <p class="sub">Cada chave trava automaticamente no 1º computador ativado. Use &quot;Reset PC&quot; caso um cliente troque de máquina.</p>
 
   <div class="stats">
-    <div class="stat"><div class="num">${licenses.length} / 5</div><div class="sub">Vagas cadastradas</div></div>
-    <div class="stat"><div class="num">${activeCount}</div><div class="sub">Ativos agora</div></div>
+    <div class="stat"><div class="num">${licenses.length}</div><div class="sub">Licenças emitidas</div></div>
+    <div class="stat"><div class="num">${activeCount}</div><div class="sub">Ativas agora</div></div>
     <div class="stat"><div class="num">${unusedCount}</div><div class="sub">Aguardando 1º uso</div></div>
-    <div class="stat"><div class="num">${feedbacks.length}</div><div class="sub">Feedbacks recebidos</div></div>
+    <div class="stat"><div class="num">${feedbacks.length}</div><div class="sub">Mensagens recebidas</div></div>
   </div>
 
   <div class="panel">
-    <div style="font-weight:700;margin-bottom:10px">Gerar Novo Código Beta</div>
+    <div style="font-weight:700;margin-bottom:10px">Gerar Nova Chave de Licença</div>
     <div class="form-row">
       <div class="field">
-        <label>Nome / Identificação do testador</label>
-        <input id="new-label" type="text" placeholder="Ex: João Silva (Mac)">
+        <label>Nome / E-mail do cliente</label>
+        <input id="new-label" type="text" placeholder="Ex: João Silva (joao@email.com)">
       </div>
       <div class="field" style="max-width:210px">
         <label>Sistema operacional</label>
@@ -641,20 +647,20 @@ export default {
           <option value="darwin">Somente Mac</option>
         </select>
       </div>
-      <div class="field" style="max-width:190px">
-        <label>Validade (após 1ª ativação)</label>
+      <div class="field" style="max-width:210px">
+        <label>Plano / Validade</label>
         <select id="new-hours">
-          <option value="24">24 horas (1 dia)</option>
-          <option value="48" selected>48 horas (2 dias)</option>
-          <option value="72">72 horas (3 dias)</option>
-          <option value="120">5 dias (120h)</option>
-          <option value="168">7 dias (168h)</option>
+          <option value="876000" selected>Vitalício (Permanente)</option>
+          <option value="8760">Anual (365 dias)</option>
+          <option value="720">Mensal (30 dias)</option>
+          <option value="168">7 dias (Trial)</option>
+          <option value="48">48 horas (Demonstração)</option>
         </select>
       </div>
-      <button id="btn-gen" class="btn">Gerar Código</button>
+      <button id="btn-gen" class="btn">Gerar Licença</button>
     </div>
-    <label style="display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:#cbd5e1;cursor:pointer">
-      <input id="cap-5" type="checkbox" checked> Manter limite máximo de 5 vagas (exclua uma vaga antiga ou desmarque para liberar mais)
+    <label style="display:none;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:#cbd5e1;cursor:pointer">
+      <input id="cap-5" type="checkbox"> Limitar a 5 chaves
     </label>
     <div id="status-msg" class="msg"></div>
   </div>
@@ -662,7 +668,7 @@ export default {
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Código</th><th>Testador</th><th>Sistema</th><th>Status</th><th>Controles</th></tr>
+        <tr><th>Chave</th><th>Cliente</th><th>Sistema</th><th>Status</th><th>Controles</th></tr>
       </thead>
       <tbody>
         ${rowsHtml || '<tr><td colspan="5" class="sub">Nenhuma vaga cadastrada. Gere um código acima.</td></tr>'}
@@ -726,10 +732,10 @@ export default {
   }
 
   document.getElementById("btn-gen").addEventListener("click", function() {
-    var label = document.getElementById("new-label").value.trim() || "Testador Beta";
+    var label = document.getElementById("new-label").value.trim() || "Cliente PRO";
     var expectedOs = document.getElementById("new-os").value;
-    var hours = Number(document.getElementById("new-hours").value || 48);
-    var enforceCap = document.getElementById("cap-5").checked;
+    var hours = Number(document.getElementById("new-hours").value || 876000);
+    var enforceCap = false;
     callAction({ action: "generate", label: label, expectedOs: expectedOs, hours: hours, enforceCap: enforceCap });
   });
 

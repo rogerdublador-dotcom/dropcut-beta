@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-export const CURRENT_PLUGIN_VERSION = "1.1.0";
+export const CURRENT_PLUGIN_VERSION = "1.2.0";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
@@ -238,7 +238,7 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
           activatedAt: data.activatedAt ?? stored.activatedAt,
           expiresAt: expAt,
           remainingMs: 0,
-          error: data.error || "Período de teste de 48 horas encerrado ou revogado.",
+          error: data.error || "Licença encerrada ou revogada.",
         };
         cachedAuthSnapshot = { status: locked, checkedAt: now };
         return locked;
@@ -285,7 +285,7 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
           platform: process.platform,
           machineId,
           remainingMs: 0,
-          error: "Conecte-se à internet para validar sua licença Beta de 48h.",
+          error: "Conecte-se à internet para validar sua licença do DropCut Studio.",
         };
       }
     }
@@ -306,7 +306,7 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
     activatedAt: stored.activatedAt,
     expiresAt: stored.expiresAt,
     remainingMs,
-    error: !stored.owner && remainingMs <= 0 ? "Seu teste Beta de 2 dias (48h) expirou!" : undefined,
+    error: !stored.owner && remainingMs <= 0 ? "Sua licença do DropCut Studio expirou!" : undefined,
   };
   cachedAuthSnapshot = { status: res, checkedAt: now };
   return res;
@@ -336,12 +336,12 @@ export async function activateBetaCode(params: {
   const now = Date.now();
 
   if (!code) {
-    throw new Error("Digite o código de acesso Beta enviado pelo Roger.");
+    throw new Error("Digite sua chave de licença do DropCut Studio.");
   }
 
   if (cfg.betaApiUrl || cfg.strictOnlineOnly) {
     if (!cfg.betaApiUrl) {
-      throw new Error("Servidor Beta não configurado.");
+      throw new Error("Servidor de licenças não configurado.");
     }
     const resp = await fetch(`${cfg.betaApiUrl}/api/beta/activate`, {
       method: "POST",
@@ -390,7 +390,7 @@ export async function activateBetaCode(params: {
         platform: process.platform,
         machineId,
         remainingMs: 0,
-        error: data.error || "Código inválido, expirado ou já vinculado a outro computador.",
+        error: data.error || "Chave inválida, expirada ou já vinculada a outro computador.",
       };
     }
 
@@ -438,7 +438,7 @@ export async function activateBetaCode(params: {
       platform: process.platform,
       machineId,
       remainingMs: 0,
-      error: "Código Beta inválido.",
+      error: "Chave de licença inválida.",
     };
   }
 
@@ -476,7 +476,7 @@ export async function activateBetaCode(params: {
     activatedAt,
     expiresAt,
     remainingMs,
-    error: !spec.owner && remainingMs <= 0 ? "Período de teste de 48h expirado!" : undefined,
+    error: !spec.owner && remainingMs <= 0 ? "Sua licença do DropCut Studio expirou!" : undefined,
   };
   cachedAuthSnapshot = { status: st, checkedAt: now };
   return st;
@@ -651,7 +651,7 @@ export async function downloadPluginUpdate(customUrl?: string): Promise<{
   await mkdir(downloadsDir, { recursive: true });
   const ext = process.platform === "darwin" ? "dmg" : "exe";
   const safeVer = info.latestVersion.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const outPath = path.join(downloadsDir, `DropCut-Beta-v${safeVer}.${ext}`);
+  const outPath = path.join(downloadsDir, `DropCut-Studio-v${safeVer}.${ext}`);
 
   const resp = await fetch(url, { redirect: "follow" });
   if (!resp.ok || !resp.body) {
@@ -693,7 +693,7 @@ export async function applyDownloadedUpdate(savedPath: string): Promise<{
 
   if (process.platform === "darwin" && /\.dmg$/i.test(installerPath)) {
     const escapedDmg = installerPath.replace(/'/g, "'\\''");
-    const cmd = `sleep 1; MNT=$(mktemp -d /tmp/dropcut_upd.XXXX); hdiutil attach '${escapedDmg}' -nobrowse -mountpoint "$MNT" >/dev/null 2>&1 && bash "$MNT/Install DropCut Beta.app/Contents/Resources/install.sh" --silent-update; hdiutil detach "$MNT" >/dev/null 2>&1 || true; rmdir "$MNT" >/dev/null 2>&1 || true`;
+    const cmd = `sleep 1; MNT=$(mktemp -d /tmp/dropcut_upd.XXXX); hdiutil attach '${escapedDmg}' -nobrowse -mountpoint "$MNT" >/dev/null 2>&1 && ( [ -f "$MNT/Install DropCut Studio.app/Contents/Resources/install.sh" ] && bash "$MNT/Install DropCut Studio.app/Contents/Resources/install.sh" --silent-update || bash "$MNT/Install DropCut Beta.app/Contents/Resources/install.sh" --silent-update ); hdiutil detach "$MNT" >/dev/null 2>&1 || true; rmdir "$MNT" >/dev/null 2>&1 || true`;
     spawn("/bin/bash", ["-c", cmd], {
       detached: true,
       stdio: "ignore",

@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, "..");
 const RELEASES_DIR = path.join(ROOT, "releases");
 const ASSETS_DIR = path.join(__dirname, "assets");
 const STAGING = path.join(RELEASES_DIR, "staging-win");
-const OUT_EXE = path.join(RELEASES_DIR, "DropCut-Beta-Setup-Win64.exe");
+const OUT_EXE = path.join(RELEASES_DIR, "DropCut-Setup-Win64.exe");
 const CSC = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
 const WPF_DIR = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF";
 
@@ -214,7 +214,9 @@ public static class DropCutApi {
 
     string[] singleFiles = new[] {
       System.IO.Path.Combine(startup, "DropCutEngine.vbs"),
+      System.IO.Path.Combine(desktop, "DropCut Studio.lnk"),
       System.IO.Path.Combine(desktop, "DropCut Beta.lnk"),
+      System.IO.Path.Combine(programs, "DropCut Studio.lnk"),
       System.IO.Path.Combine(programs, "DropCut Beta.lnk")
     };
     foreach (string f in singleFiles) {
@@ -222,6 +224,7 @@ public static class DropCutApi {
     }
 
     try {
+      Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutStudio", false);
       Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta", false);
     } catch {}
 
@@ -392,7 +395,7 @@ public class DropCutStudioWindow : Window {
 
   public DropCutStudioWindow(bool installerMode) {
     this.isInstallerMode = installerMode;
-    this.Title = "DropCut Beta v1.1.0 by @rogerhenriqueofficial";
+    this.Title = "DropCut Studio v1.2 by @rogerhenriqueofficial";
     this.Width = 960;
     this.Height = 640;
     this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -439,7 +442,7 @@ public class DropCutStudioWindow : Window {
       leftHdr.Children.Add(new Image { Source = icoBmp, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) });
     }
     leftHdr.Children.Add(new TextBlock {
-      Text = "DropCut_Studio_v1.1.0_Setup",
+      Text = "DropCut_Studio_v1.2_Setup",
       FontSize = 12.5,
       FontWeight = FontWeights.SemiBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
@@ -725,7 +728,7 @@ public class DropCutStudioWindow : Window {
     }
     var brandStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
     brandStack.Children.Add(new TextBlock {
-      Text = "DropCut Studio v1.0",
+      Text = "DropCut Studio v1.2",
       FontSize = 19,
       FontWeight = FontWeights.ExtraBold,
       Foreground = DropCutApi.Brush("#F3F4F6")
@@ -803,7 +806,7 @@ public class DropCutStudioWindow : Window {
     progressTrack.Child = progressFill;
     bottom.Children.Add(progressTrack);
 
-    btnInstall = DropCutApi.MakeGradientButton("INSTALAR DROPCUT v1.0 AGORA →", 44);
+    btnInstall = DropCutApi.MakeGradientButton("INSTALAR DROPCUT v1.2 AGORA →", 44);
     btnInstall.Click += OnInstallClick;
     bottom.Children.Add(btnInstall);
 
@@ -820,7 +823,7 @@ public class DropCutStudioWindow : Window {
       HorizontalAlignment = HorizontalAlignment.Center
     };
     btnUninstallIntro.Click += delegate {
-      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Premiere)?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Studio (motor, atalhos e plugin do Premiere)?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
         DropCutApi.RunFullUninstall();
         txtProgressLabel.Foreground = DropCutApi.Brush("#10B981");
         txtProgressLabel.Text = "✔ DropCut desinstalado completamente deste computador.";
@@ -868,7 +871,7 @@ public class DropCutStudioWindow : Window {
 
     var wStack = new StackPanel();
     wStack.Children.Add(new TextBlock {
-      Text = "Bem-vindo ao DropCut Studio v1.0!",
+      Text = "Bem-vindo ao DropCut Studio v1.2!",
       FontSize = 14,
       FontWeight = FontWeights.Bold,
       Foreground = DropCutApi.Brush("#F3F4F6")
@@ -940,7 +943,7 @@ public class DropCutStudioWindow : Window {
     };
     var b2Stack = new StackPanel();
     b2Stack.Children.Add(new TextBlock {
-      Text = "BLOCO 2 — ATIVAÇÃO BETA / LICENÇA PRO (48H • 1 COMPUTADOR)",
+      Text = "BLOCO 2 — ATIVAÇÃO DE LICENÇA PRO (1 COMPUTADOR)",
       FontSize = 10.5,
       FontWeight = FontWeights.Bold,
       Foreground = DropCutApi.Brush("#F3F4F6"),
@@ -966,8 +969,8 @@ public class DropCutStudioWindow : Window {
     Grid.SetColumn(colName, 0);
 
     var colCode = new StackPanel();
-    colCode.Children.Add(new TextBlock { Text = "Código / Chave de Acesso:", FontSize = 10.5, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 3) });
-    txtBetaCode = DropCutApi.MakeDarkInput("Ex: DCW1-8F3K9A");
+    colCode.Children.Add(new TextBlock { Text = "Chave de Licença:", FontSize = 10.5, Foreground = DropCutApi.Brush("#9CA3AF"), Margin = new Thickness(0, 0, 0, 3) });
+    txtBetaCode = DropCutApi.MakeDarkInput("Ex: DC-XXXXXX");
     txtBetaCode.CharacterCasing = CharacterCasing.Upper;
     txtBetaCode.Foreground = DropCutApi.Brush("#FBBF24");
     txtBetaCode.FontWeight = FontWeights.Bold;
@@ -1029,7 +1032,7 @@ public class DropCutStudioWindow : Window {
     };
     sp.Children.Add(txtPostStatus);
 
-    btnApplyAndLogin = DropCutApi.MakeGradientButton("SALVAR PACKS & ATIVAR DROPCUT v1.0  →", 40);
+    btnApplyAndLogin = DropCutApi.MakeGradientButton("SALVAR PACKS & ATIVAR DROPCUT v1.2  →", 40);
     btnApplyAndLogin.Click += OnApplyAndActivateClick;
     sp.Children.Add(btnApplyAndLogin);
 
@@ -1065,7 +1068,7 @@ public class DropCutStudioWindow : Window {
     var btnUninstPost = DropCutApi.MakeDarkButton("Desinstalar", 31, "#4B2228");
     btnUninstPost.Foreground = DropCutApi.Brush("#FCA5A5");
     btnUninstPost.Click += delegate {
-      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Studio?", "Desinstalar DropCut", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
         DropCutApi.RunFullUninstall();
         System.Windows.MessageBox.Show("DropCut desinstalado com sucesso!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
         this.Close();
@@ -1201,7 +1204,7 @@ public class DropCutStudioWindow : Window {
         throw new Exception("Falha ao registrar plugin no Premiere: " + pluginErr);
       }
 
-      if (reportProgress != null) reportProgress(82, "Criando atalho DropCut Beta e desinstalador no Windows...");
+      if (reportProgress != null) reportProgress(82, "Criando atalho DropCut Studio e desinstalador no Windows...");
       string vbsSrc = System.IO.Path.Combine(dest, "DropCut-Engine-Silent.vbs");
       string vbsStartup = System.IO.Path.Combine(startup, "DropCutEngine.vbs");
       if (File.Exists(vbsSrc)) {
@@ -1210,10 +1213,11 @@ public class DropCutStudioWindow : Window {
       string loginExe = System.IO.Path.Combine(dest, "DropCut-Login.exe");
       CreateShortcuts(loginExe);
       try {
-        using (var uk = Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta")) {
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta", false); } catch {}
+        using (var uk = Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutStudio")) {
           if (uk != null) {
-            uk.SetValue("DisplayName", "DropCut Beta v1.1.0 by @rogerhenriqueofficial");
-            uk.SetValue("DisplayVersion", "1.1.0");
+            uk.SetValue("DisplayName", "DropCut Studio v1.2 by @rogerhenriqueofficial");
+            uk.SetValue("DisplayVersion", "1.2.0");
             uk.SetValue("Publisher", "@rogerhenriqueofficial");
             uk.SetValue("DisplayIcon", loginExe + ",0");
             uk.SetValue("UninstallString", "\\"" + loginExe + "\\" --uninstall");
@@ -1238,15 +1242,15 @@ public class DropCutStudioWindow : Window {
     try {
       InstallPayloadCore(SetProgress);
 
-      SetProgress(100, "DropCut Beta v1.1.0 instalado com sucesso!");
+      SetProgress(100, "DropCut Studio v1.2 instalado com sucesso!");
       this.Dispatcher.BeginInvoke((Action)delegate {
         viewIntro.Visibility = Visibility.Collapsed;
         viewPost.Visibility = Visibility.Visible;
         modalTitle.Foreground = DropCutApi.Brush("#34D399");
-        modalTitle.Text = "✅ DropCut Beta v1.1.0 instalado com sucesso!";
+        modalTitle.Text = "✅ DropCut Studio v1.2 instalado com sucesso!";
         modalBody.Text =
           "O motor DropCut AI e o plugin do Adobe Premiere Pro foram instalados sem erros.\\n\\n" +
-          "Voce tambem pode abrir depois manualmente pelo icone 'DropCut Beta' na Area de Trabalho ou direto no Premiere Pro em Janela > Extensoes > DropCut.";
+          "Voce tambem pode abrir depois manualmente pelo icone 'DropCut Studio' na Area de Trabalho ou direto no Premiere Pro em Janela > Extensoes > DropCut.";
         modalOverlay.Visibility = Visibility.Visible;
         RefreshPostInstallState();
       });
@@ -1317,8 +1321,12 @@ public class DropCutStudioWindow : Window {
   private static void CreateShortcuts(string targetExe) {
     if (!File.Exists(targetExe)) return;
     try {
-      string desktopLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "DropCut Beta.lnk");
-      string startLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "DropCut Beta.lnk");
+      string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+      string programsDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+      try { File.Delete(System.IO.Path.Combine(desktopDir, "DropCut Beta.lnk")); } catch {}
+      try { File.Delete(System.IO.Path.Combine(programsDir, "DropCut Beta.lnk")); } catch {}
+      string desktopLnk = System.IO.Path.Combine(desktopDir, "DropCut Studio.lnk");
+      string startLnk = System.IO.Path.Combine(programsDir, "DropCut Studio.lnk");
       string scVbs = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "dropcut_sc_" + Guid.NewGuid().ToString("N") + ".vbs");
       string script =
         "Set sh = CreateObject(\\"WScript.Shell\\")\\r\\n" +
@@ -1327,7 +1335,7 @@ public class DropCutStudioWindow : Window {
         "  s.TargetPath = \\"" + targetExe + "\\"\\r\\n" +
         "  s.WorkingDirectory = \\"" + System.IO.Path.GetDirectoryName(targetExe) + "\\"\\r\\n" +
         "  s.IconLocation = \\"" + targetExe + ",0\\"\\r\\n" +
-        "  s.Description = \\"DropCut Beta v1.0 by @rogerhenriqueofficial\\"\\r\\n" +
+        "  s.Description = \\"DropCut Studio v1.2 by @rogerhenriqueofficial\\"\\r\\n" +
         "  s.Save\\r\\n" +
         "End Sub\\r\\n" +
         "MakeLnk \\"" + desktopLnk + "\\"\\r\\n" +
@@ -1382,13 +1390,20 @@ public class DropCutStudioWindow : Window {
       boxLoginInputs.Visibility = Visibility.Collapsed;
       boxActiveBanner.Visibility = Visibility.Visible;
       boxFeedback.Visibility = Visibility.Visible;
-      string timeText = owner ? "Ilimitado (Dono)" : (remMs / 3600000.0).ToString("0.0") + "h restantes";
-      txtActiveSummary.Text = "✅ DropCut v1.0 liberado neste computador!\\nTestador: " +
-        (string.IsNullOrEmpty(label) ? "Beta" : label) + "  |  Validade: " + timeText +
+      double hrsRem = remMs / 3600000.0;
+      string timeText = owner
+        ? "Vitalicio (Criador)"
+        : hrsRem >= 24.0 * 365.0 * 5.0
+          ? "Vitalicio (PRO)"
+          : hrsRem >= 48.0
+            ? Math.Round(hrsRem / 24.0).ToString("0") + " dias restantes"
+            : hrsRem.ToString("0.0") + "h restantes";
+      txtActiveSummary.Text = "✅ DropCut Studio liberado neste computador!\\nTitular: " +
+        (string.IsNullOrEmpty(label) ? "Cliente PRO" : label) + "  |  Licenca: " + timeText +
         "\\nAbra o Adobe Premiere Pro -> Janela -> Extensoes -> DropCut.";
       btnApplyAndLogin.Content = "Salvar Preferencias Offline  ✓";
       txtPostStatus.Foreground = DropCutApi.Brush("#34D399");
-      txtPostStatus.Text = "Acesso validado! Configure seus packs acima se desejar e abra o Premiere Pro.";
+      txtPostStatus.Text = "Licenca validada! Configure seus packs acima se desejar e abra o Premiere Pro.";
     } else {
       boxLoginInputs.Visibility = Visibility.Visible;
       boxActiveBanner.Visibility = Visibility.Collapsed;
@@ -1398,7 +1413,7 @@ public class DropCutStudioWindow : Window {
         txtPostStatus.Text = err;
       } else {
         txtPostStatus.Foreground = DropCutApi.Brush("#94A3B8");
-        txtPostStatus.Text = "Digite seu nome + codigo Beta e clique abaixo para salvar e ativar.";
+        txtPostStatus.Text = "Digite seu nome + chave de licenca e clique abaixo para salvar e ativar.";
       }
     }
   }
@@ -1414,7 +1429,7 @@ public class DropCutStudioWindow : Window {
 
     if (needLogin && string.IsNullOrEmpty(code)) {
       txtPostStatus.Foreground = DropCutApi.Brush("#F87171");
-      txtPostStatus.Text = "Digite seu Codigo de Acesso Beta para ativar (ou clique em 'Configurar depois dentro do plugin').";
+      txtPostStatus.Text = "Digite sua Chave de Licenca para ativar (ou clique em 'Configurar depois dentro do plugin').";
       return;
     }
 
@@ -1598,9 +1613,9 @@ class DropCutLoginProgram {
   [STAThread]
   static void Main(string[] args) {
     if (args != null && args.Length > 0 && args[0].Equals("--uninstall", StringComparison.OrdinalIgnoreCase)) {
-      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Adobe Premiere Pro)?", "Desinstalar DropCut Beta", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
+      if (System.Windows.MessageBox.Show("Deseja desinstalar completamente o DropCut Studio (motor, atalhos e plugin do Adobe Premiere Pro)?", "Desinstalar DropCut Studio", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) {
         DropCutApi.RunFullUninstall();
-        System.Windows.MessageBox.Show("DropCut Beta desinstalado com sucesso!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
+        System.Windows.MessageBox.Show("DropCut Studio desinstalado com sucesso!", "DropCut - Desinstalado", MessageBoxButton.OK, MessageBoxImage.Information);
       }
       return;
     }
@@ -1642,7 +1657,7 @@ const payloadEntries = [
 writeZipFile(PAYLOAD_ZIP, payloadEntries);
 console.log("Payload ZIP:", PAYLOAD_ZIP, `${(fs.statSync(PAYLOAD_ZIP).size / 1048576).toFixed(1)} MB (${payloadEntries.length} arquivos)`);
 
-console.log("[4/5] Compilando DropCut-Beta-Setup-Win64.exe (WPF Moderno + Icone + Previa + Tela 2)...");
+console.log("[4/5] Compilando DropCut-Setup-Win64.exe (WPF Moderno + Icone + Previa + Tela 2)...");
 const INSTALLER_CS = path.join(STAGING, "Installer.cs");
 fs.writeFileSync(
   INSTALLER_CS,
@@ -1655,15 +1670,15 @@ class DropCutInstallerProgram {
         System.Threading.Thread.Sleep(900);
         DropCutStudioWindow.InstallPayloadCore(delegate {});
         System.Windows.MessageBox.Show(
-          "DropCut Beta v1.1.0 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua licença e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
-          "DropCut Beta v1.1.0 — Atualização Concluída",
+          "DropCut Studio v1.2 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua licença e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
+          "DropCut Studio v1.2 — Atualização Concluída",
           System.Windows.MessageBoxButton.OK,
           System.Windows.MessageBoxImage.Information
         );
       } catch (Exception ex) {
         System.Windows.MessageBox.Show(
           "Erro ao aplicar atualização automática: " + ex.Message + "\\n\\nFeche o Premiere e execute o instalador normalmente.",
-          "DropCut Beta v1.1.0 — Atualização",
+          "DropCut Studio v1.2 — Atualização",
           System.Windows.MessageBoxButton.OK,
           System.Windows.MessageBoxImage.Warning
         );

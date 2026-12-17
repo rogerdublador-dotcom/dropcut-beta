@@ -5,8 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASES_DIR="$ROOT/releases"
 STAGING="$RELEASES_DIR/staging-mac"
 DMG_SRC="$STAGING/dmg-root"
-APP_DIR="$DMG_SRC/Install DropCut Beta.app"
-OUT_DMG="$RELEASES_DIR/DropCut-Beta-Mac.dmg"
+APP_DIR="$DMG_SRC/Install DropCut Studio.app"
+OUT_DMG="$RELEASES_DIR/DropCut-Mac.dmg"
 
 ARCH="$(uname -m)"
 if [ "$ARCH" = "arm64" ]; then
@@ -60,7 +60,7 @@ chmod +x "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp"
 
 cp "$RELEASES_DIR/DropCut-Premiere.ccx" "$APP_DIR/Contents/Resources/payload/DropCut-Premiere.ccx"
 
-echo "[4/5] Montando Install DropCut Beta.app (v1.0 • @rogerhenriqueofficial)..."
+echo "[4/5] Montando Install DropCut Studio.app (v1.2 • @rogerhenriqueofficial)..."
 mkdir -p "$APP_DIR/Contents/Resources"
 ICON_PNG="$ROOT/scripts/assets/dropcut-icon-256.png"
 if [ -f "$ICON_PNG" ] && command -v iconutil >/dev/null 2>&1; then
@@ -86,7 +86,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIdentifier</key>
   <string>com.rogerhenriqueofficial.dropcut.installer</string>
   <key>CFBundleName</key>
-  <string>Install DropCut Beta v1.1.0</string>
+  <string>Install DropCut Studio</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleSignature</key>
@@ -94,7 +94,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.1.0</string>
+  <string>1.2.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>LSMinimumSystemVersion</key>
@@ -154,9 +154,9 @@ RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 
-trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Beta v1.1.0 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Beta v1.1.0 — Erro\"" || true' ERR
+trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Studio v1.2 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Studio v1.2 — Erro\"" || true' ERR
 
-osascript -e 'display notification "Atualizando DropCut Beta v1.1.0 e plugin Premiere Pro..." with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
+osascript -e 'display notification "Instalando DropCut Studio v1.2 e plugin Premiere Pro..." with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
 
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
@@ -233,9 +233,12 @@ cat > "$LAUNCH_PLIST" << PLIST
 </plist>
 PLIST
 
-# Create /Applications/DropCut Beta.app with compiled Mach-O launcher + icon + ad-hoc signature
-LAUNCHER_APP="/Applications/DropCut Beta.app"
-mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources" 2>/dev/null || LAUNCHER_APP="$HOME/Applications/DropCut Beta.app"
+# Remove legacy Beta launcher if upgrading
+rm -rf "/Applications/DropCut Beta.app" "$HOME/Applications/DropCut Beta.app" 2>/dev/null || true
+
+# Create /Applications/DropCut Studio.app with compiled Mach-O launcher + icon + ad-hoc signature
+LAUNCHER_APP="/Applications/DropCut Studio.app"
+mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources" 2>/dev/null || LAUNCHER_APP="$HOME/Applications/DropCut Studio.app"
 mkdir -p "$LAUNCHER_APP/Contents/MacOS" "$LAUNCHER_APP/Contents/Resources"
 [ -f "$RES_APP_DIR/AppIcon.icns" ] && cp "$RES_APP_DIR/AppIcon.icns" "$LAUNCHER_APP/Contents/Resources/AppIcon.icns" || true
 cp "$RES_DIR/open-dropcut-bin" "$LAUNCHER_APP/Contents/MacOS/open-dropcut"
@@ -251,7 +254,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIdentifier</key>
   <string>com.rogerhenriqueofficial.dropcut.launcher</string>
   <key>CFBundleName</key>
-  <string>DropCut Beta v1.1.0</string>
+  <string>DropCut Studio</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleSignature</key>
@@ -259,7 +262,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.1.0</string>
+  <string>1.2.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -289,9 +292,9 @@ done
 
 trap - ERR
 if [ "$SILENT_UPDATE" = "1" ]; then
-  osascript -e 'display dialog "DropCut Beta v1.1.0 atualizado com sucesso (sem precisar desinstalar)!\n\nSua licença e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
+  osascript -e 'display dialog "DropCut Studio v1.2 atualizado com sucesso (sem precisar desinstalar)!\n\nSua licença e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
 else
-  osascript -e 'display dialog "DropCut Beta v1.1.0 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Login e selecao de Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Beta)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Beta v1.1.0 by @rogerhenriqueofficial"' || true
+  osascript -e 'display dialog "DropCut Studio v1.2 instalado com sucesso no Adobe Premiere Pro!\n\nClique OK para abrir a tela de Ativação e Packs Offline (ou abra manualmente depois em Aplicativos > DropCut Studio)." buttons {"Abrir Agora"} default button "Abrir Agora" with title "DropCut Studio v1.2 by @rogerhenriqueofficial"' || true
   open "http://127.0.0.1:48720/activate"
 fi
 EOF
@@ -300,8 +303,8 @@ xattr -cr "$APP_DIR" 2>/dev/null || true
 codesign --force --sign - "$APP_DIR/Contents/MacOS/install" 2>/dev/null || true
 codesign --force --deep --sign - "$APP_DIR" 2>/dev/null || true
 
-# Build Uninstall DropCut Beta.app inside DMG
-UNINST_DIR="$DMG_SRC/Uninstall DropCut Beta.app"
+# Build Uninstall DropCut Studio.app inside DMG
+UNINST_DIR="$DMG_SRC/Uninstall DropCut Studio.app"
 mkdir -p "$UNINST_DIR/Contents/MacOS" "$UNINST_DIR/Contents/Resources"
 [ -f "$APP_DIR/Contents/Resources/AppIcon.icns" ] && cp "$APP_DIR/Contents/Resources/AppIcon.icns" "$UNINST_DIR/Contents/Resources/AppIcon.icns" || true
 cat > "$UNINST_DIR/Contents/Info.plist" << 'UEOF'
@@ -314,7 +317,7 @@ cat > "$UNINST_DIR/Contents/Info.plist" << 'UEOF'
   <key>CFBundleIdentifier</key>
   <string>com.rogerhenriqueofficial.dropcut.uninstaller</string>
   <key>CFBundleName</key>
-  <string>Uninstall DropCut Beta</string>
+  <string>Uninstall DropCut Studio</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleSignature</key>
@@ -322,7 +325,7 @@ cat > "$UNINST_DIR/Contents/Info.plist" << 'UEOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.1.0</string>
+  <string>1.2.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -333,14 +336,14 @@ chmod +x "$UNINST_DIR/Contents/MacOS/uninstall"
 cat > "$UNINST_DIR/Contents/Resources/uninstall.sh" << 'USH'
 #!/usr/bin/env bash
 set -euo pipefail
-osascript -e 'display dialog "Deseja desinstalar completamente o DropCut Beta (motor, atalhos e plugin do Adobe Premiere Pro)?" buttons {"Cancelar", "Desinstalar"} default button "Desinstalar" with title "Uninstall DropCut Beta"' >/dev/null || exit 0
+osascript -e 'display dialog "Deseja desinstalar completamente o DropCut Studio (motor, atalhos e plugin do Adobe Premiere Pro)?" buttons {"Cancelar", "Desinstalar"} default button "Desinstalar" with title "Uninstall DropCut Studio"' >/dev/null || exit 0
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 rm -f "$LAUNCH_PLIST"
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
 pkill -f "DropCut/engine" 2>/dev/null || true
-rm -rf "$DEST" "$HOME/Library/Logs/DropCut" "/Applications/DropCut Beta.app" "$HOME/Applications/DropCut Beta.app"
+rm -rf "$DEST" "$HOME/Library/Logs/DropCut" "/Applications/DropCut Studio.app" "$HOME/Applications/DropCut Studio.app" "/Applications/DropCut Beta.app" "$HOME/Applications/DropCut Beta.app"
 UXP_EXT="$HOME/Library/Application Support/Adobe/UXP/Plugins/External/com.dropcut.premiere_0.1.0"
 rm -rf "$UXP_EXT"
 UXP_INFO_FILE="$HOME/Library/Application Support/Adobe/UXP/PluginsInfo/v1/premierepro.json"
@@ -356,7 +359,7 @@ except Exception:
   pass
 ' "$UXP_INFO_FILE" || true
 fi
-osascript -e 'display dialog "DropCut Beta desinstalado completamente do seu Mac!" buttons {"OK"} default button "OK" with title "DropCut Beta by @rogerhenriqueofficial"' || true
+osascript -e 'display dialog "DropCut Studio desinstalado completamente do seu Mac!" buttons {"OK"} default button "OK" with title "DropCut Studio by @rogerhenriqueofficial"' || true
 USH
 chmod +x "$UNINST_DIR/Contents/Resources/uninstall.sh"
 xattr -cr "$UNINST_DIR" 2>/dev/null || true
@@ -364,17 +367,17 @@ codesign --force --sign - "$UNINST_DIR/Contents/MacOS/uninstall" 2>/dev/null || 
 codesign --force --deep --sign - "$UNINST_DIR" 2>/dev/null || true
 
 cat > "$DMG_SRC/LEIA-ME_MAC.txt" << 'TXT'
-DropCut Beta v1.1.0 by @rogerhenriqueofficial
+DropCut Studio v1.2 by @rogerhenriqueofficial
 ================================================
-1. Clique em "Install DropCut Beta.app" para instalar ou atualizar (preserva login e pastas!).
-2. Caso o macOS Tahoe/Sequoia bloqueie por ser beta sem assinatura paga da Apple:
+1. Clique em "Install DropCut Studio.app" para instalar ou atualizar (preserva licença e pastas!).
+2. Caso o macOS bloqueie na 1a abertura:
    Abra o Terminal e rode:
-   xattr -cr ~/Downloads/DropCut-Beta-Mac.dmg && open ~/Downloads/DropCut-Beta-Mac.dmg
-3. Para desinstalar quando quiser, execute "Uninstall DropCut Beta.app".
+   xattr -cr ~/Downloads/DropCut-Mac.dmg && open ~/Downloads/DropCut-Mac.dmg
+3. Para desinstalar quando quiser, execute "Uninstall DropCut Studio.app".
 TXT
 
 echo "[5/5] Gerando imagem $OUT_DMG..."
 rm -f "$OUT_DMG"
-hdiutil create -volname "DropCut Beta v1.1.0" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
+hdiutil create -volname "DropCut Studio v1.2" -srcfolder "$DMG_SRC" -ov -format UDZO "$OUT_DMG"
 rm -rf "$STAGING"
 echo "SUCESSO! DMG gerado em: $OUT_DMG"

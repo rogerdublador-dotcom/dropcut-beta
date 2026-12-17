@@ -7541,14 +7541,18 @@ async function runAutoEditPipeline(): Promise<void> {
 }
 
 let activeBetaStatus: BetaStatusResponse | null = null;
-let betaFbCategory = "Speed Studio (Beta)";
+let betaFbCategory = "Auto Edit IA";
 let betaFbRating = 5;
 
 function formatBetaRemaining(ms: number): string {
   if (ms <= 0) return "Expirado";
   const hrs = Math.floor(ms / 3600000);
+  if (hrs >= 24 * 365 * 5) return "PRO Vitalício";
+  if (hrs >= 24) {
+    const days = Math.floor(hrs / 24);
+    return `${days}d`;
+  }
   const mins = Math.floor((ms % 3600000) / 60000);
-  if (hrs >= 24) return `${hrs}h`;
   if (hrs >= 1) return `${hrs}h${mins > 0 ? ` ${mins}m` : ""}`;
   return `${Math.max(1, mins)}m`;
 }
@@ -7565,36 +7569,36 @@ function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false):
 
   if (engineOffline || !st) {
     gate.classList.add("open");
-    titleEl.textContent = "Bem-vindo ao DropCut Beta!";
+    titleEl.textContent = "Bem-vindo ao DropCut Studio!";
     introEl.style.display = "block";
     expBox.style.display = "none";
     formEl.style.display = "block";
     errEl.style.display = "block";
-    errEl.textContent = "Inicie ou reconecte o DropCut Engine para validar seu acesso Beta de 48h.";
-    timerLbl.textContent = "Feedback";
+    errEl.textContent = "Inicie ou reconecte o DropCut Engine para validar sua licença neste computador.";
+    timerLbl.textContent = "Suporte";
     return;
   }
 
   if (st.authenticated && !st.expired) {
     gate.classList.remove("open");
     errEl.style.display = "none";
-    timerLbl.textContent = st.owner ? "Feedback (Owner)" : `Feedback (${formatBetaRemaining(st.remainingMs)})`;
-    $("beta-fb-meta").textContent = `${st.testerName || st.testerLabel || "Testador"} • ${st.platform}`;
+    timerLbl.textContent = st.owner ? "Criador (PRO)" : `Licença (${formatBetaRemaining(st.remainingMs)})`;
+    $("beta-fb-meta").textContent = `${st.testerName || st.testerLabel || "Cliente PRO"} • ${st.platform}`;
     void maybeShowWelcomeTourOnFirstRun();
     return;
   }
 
   gate.classList.add("open");
-  timerLbl.textContent = st.expired ? "Expirado" : "Feedback";
+  timerLbl.textContent = st.expired ? "Expirado" : "Suporte";
 
   if (st.expired) {
-    titleEl.textContent = "Teste Beta Encerrado (48h)";
+    titleEl.textContent = "Licença Expirada";
     introEl.style.display = "none";
     expBox.style.display = "block";
     formEl.style.display = "none";
     errEl.style.display = "none";
   } else {
-    titleEl.textContent = "Bem-vindo ao DropCut Beta!";
+    titleEl.textContent = "Bem-vindo ao DropCut Studio!";
     introEl.style.display = "block";
     expBox.style.display = "none";
     formEl.style.display = "block";
@@ -7756,15 +7760,15 @@ function setupBetaModals(): void {
     const codeVal = ($("beta-in-code") as HTMLInputElement).value.trim();
     const errEl = $("beta-gate-err");
     try {
-      setGlobalLoader(true, "Validando acesso Beta (48h)...", 55);
+      setGlobalLoader(true, "Validando chave de licença...", 55);
       const st = await activateBetaCodeOnEngine({ code: codeVal, testerName: nameVal });
       setGlobalLoader(false);
       applyBetaUiState(st, false);
       if (st.authenticated) {
-        logMsg(`DropCut Beta ativado para ${st.testerName || st.code} (${formatBetaRemaining(st.remainingMs)}).`, "ok");
+        logMsg(`DropCut Studio ativado para ${st.testerName || st.code} (${formatBetaRemaining(st.remainingMs)}).`, "ok");
       } else {
         errEl.style.display = "block";
-        errEl.textContent = st.error || "Código Beta inválido ou expirado.";
+        errEl.textContent = st.error || "Chave de licença inválida, expirada ou vinculada a outro computador.";
       }
     } catch (err) {
       setGlobalLoader(false);
@@ -7817,7 +7821,7 @@ function setupBetaModals(): void {
     }
 
     try {
-      setGlobalLoader(true, "Enviando feedback Beta...", 70);
+      setGlobalLoader(true, "Enviando mensagem de suporte...", 70);
       const res = await submitBetaFeedbackOnEngine({
         category: betaFbCategory,
         rating: betaFbRating,
@@ -7830,9 +7834,9 @@ function setupBetaModals(): void {
       statusEl.style.display = "block";
       statusEl.style.color = "#34d399";
       statusEl.textContent = res.remoteSent
-        ? "✓ Feedback enviado direto para o Roger! Muito obrigado!"
-        : `✓ Feedback salvo localmente (${res.savedLocally}).`;
-      logMsg("Feedback Beta enviado com sucesso!", "ok");
+        ? "✓ Mensagem enviada direto para o Roger! Muito obrigado!"
+        : `✓ Mensagem salva localmente (${res.savedLocally}).`;
+      logMsg("Mensagem enviada com sucesso!", "ok");
     } catch (err) {
       setGlobalLoader(false);
       statusEl.style.display = "block";
@@ -7918,5 +7922,5 @@ window.addEventListener("load", () => {
     }
   }, 110);
 
-  logMsg("DropCut v1.0 pronto para edição.", "ok");
+  logMsg("DropCut Studio v1.2 pronto para edição.", "ok");
 });
