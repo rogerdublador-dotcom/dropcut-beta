@@ -819,11 +819,26 @@ export default {
       return json({ ok: true, id: fbId, savedAt: entry.createdIso });
     }
 
-    // 6. VERSION ENDPOINT
+    // 6. VERSION & PUBLIC FOUNDERS COUNTER
     if (request.method === "GET" && pathname === "/api/beta/version") {
       const storedRel = await kv.get(KV_RELEASE_KEY, "json");
       const rel = storedRel && typeof storedRel === "object" ? { ...DEFAULT_RELEASE, ...storedRel } : DEFAULT_RELEASE;
       return json({ ok: true, ...rel });
+    }
+
+    if (request.method === "GET" && pathname === "/api/public/founders") {
+      const idx = await getAccountsIndex(kv);
+      let lifetimeUsed = 0;
+      for (const em of idx) {
+        const a = await getAccount(kv, em);
+        if (a && !a.revoked && a.plan === "lifetime") lifetimeUsed++;
+      }
+      return json({
+        ok: true,
+        lifetimeUsed,
+        lifetimeLimit: MAX_FOUNDER_LIFETIME,
+        remaining: Math.max(0, MAX_FOUNDER_LIFETIME - lifetimeUsed),
+      });
     }
 
     // 7. AUTOMATIC CHECKOUT SALE WEBHOOK (Kiwify / Hotmart / Stripe / Mercado Pago / Make)
@@ -847,7 +862,9 @@ export default {
         return json({ ok: false, error: "E-mail do comprador ausente no payload." }, 400);
       }
 
-      const orderStatus = String(raw.order_status || raw.status || raw.event || "paid").toLowerCase();
+      const orderStatus = String(
+        raw.order_status || raw.webhook_event_type || raw.status || raw.event || "paid"
+      ).toLowerCase();
       if (orderStatus.includes("refund") || orderStatus.includes("charg") || orderStatus.includes("cancel")) {
         const existing = await getAccount(kv, customerEmail);
         if (existing) {
@@ -857,6 +874,16 @@ export default {
           await putAccount(kv, existing);
         }
         return json({ ok: true, action: "revoked", email: customerEmail });
+      }
+      if (
+        orderStatus.includes("waiting") ||
+        orderStatus.includes("pending") ||
+        orderStatus.includes("billet") ||
+        orderStatus.includes("pix_created") ||
+        orderStatus.includes("refused") ||
+        orderStatus.includes("abandon")
+      ) {
+        return json({ ok: true, action: "ignored_unpaid", status: orderStatus, email: customerEmail });
       }
 
       const customerName = String(

@@ -2,6 +2,10 @@ name = "dropcut-beta-gate"
 main = "worker.js"
 compatibility_date = "2025-11-01"
 
+[assets]
+directory = "../landing-page"
+run_worker_first = ["/api/*"]
+
 # Crie o KV com: npx wrangler kv namespace create BETA_KV
 # e substitua o id abaixo antes de rodar: npx wrangler deploy
 [[kv_namespaces]]

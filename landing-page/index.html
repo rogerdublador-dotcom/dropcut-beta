@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DropCut Studio — Plugin IA para Adobe Premiere Pro (Shows, DVDs e Aftermovies)</title>
+  <meta name="description" content="Decupagem automática com IA, Multicam até 50 câmeras, Stems offline, BPM, Overlays 1080p, SFX e LUTs direto dentro do Adobe Premiere Pro. Windows e Mac." />
+  <link rel="icon" type="image/png" href="assets/dropcut-icon-256.png" />
+  <style>
+    :root {
+      --bg-root: #0D0E12;
+      --bg-panel: #14161C;
+      --bg-card: #1A1D25;
+      --bg-elevated: #222631;
+      --border: #282D3A;
+      --border-strong: #373E4F;
+      --text: #F3F4F6;
+      --text-sec: #9CA3AF;
+      --text-muted: #6B7280;
+      --amber: #F59E0B;
+      --amber-light: #FBBF24;
+      --amber-soft: rgba(245, 158, 11, 0.13);
+      --amber-border: rgba(245, 158, 11, 0.42);
+      --green: #10B981;
+      --green-soft: rgba(16, 185, 129, 0.12);
+      --green-border: rgba(16, 185, 129, 0.4);
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg-root); color: var(--text); font-family: var(--font); }
+    body { background: radial-gradient(circle at 75% 8%, rgba(245, 158, 11, 0.08), transparent 45%), var(--bg-root); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    .container { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+    /* Top Announcement Bar */
+    .topbar-alert {
+      background: linear-gradient(90deg, #78350F, #B45309, #78350F);
+      color: #FEF3C7;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 8px 16px;
+      border-bottom: 1px solid rgba(251, 191, 36, 0.35);
+    }
+    .topbar-alert span { color: #FFFFFF; text-decoration: underline; }
+
+    /* Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(13, 14, 18, 0.92);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 0;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand img { width: 34px; height: 34px; border-radius: 7px; }
+    .brand-name { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand-by { font-size: 11px; color: var(--amber-light); font-weight: 600; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13px; color: var(--text-sec); font-weight: 600; }
+    .nav-links a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 7px;
+      font-weight: 800;
+      font-size: 13.5px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-amber {
+      background: linear-gradient(135deg, #FBBF24, #F59E0B);
+      color: #111215;
+      border-color: #FCD34D;
+      box-shadow: 0 10px 26px rgba(245, 158, 11, 0.25);
+    }
+    .btn-amber:hover { background: linear-gradient(135deg, #FCD34D, #FBBF24); }
+    .btn-ghost {
+      background: var(--bg-card);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .btn-ghost:hover { background: var(--bg-elevated); }
+    .btn-sm { padding: 9px 16px; font-size: 12.5px; }
+
+    /* Hero */
+    .hero { padding: 54px 0 48px; }
+    .hero-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 38px;
+    }
+    .hero-left { flex: 1 1 500px; display: flex; flex-direction: column; gap: 18px; }
+    .hero-right { flex: 1 1 420px; display: flex; flex-direction: column; gap: 14px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-light);
+    }
+    .pill.green {
+      background: var(--green-soft);
+      border-color: var(--green-border);
+      color: #34D399;
+    }
+    h1 {
+      font-size: clamp(28px, 4.2vw, 44px);
+      font-weight: 900;
+      line-height: 1.12;
+      letter-spacing: -0.7px;
+      color: #FFFFFF;
+    }
+    h1 .hl { color: var(--amber-light); }
+    .hero-sub { font-size: 16px; color: var(--text-sec); max-width: 560px; }
+    .hero-cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 4px; }
+    .trust-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--text-sec);
+      padding-top: 4px;
+    }
+    .trust-strip b { color: var(--text); }
+
+    .preview-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55);
+    }
+    .preview-card img {
+      width: 100%;
+      display: block;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+    }
+    .preview-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 10px;
+      font-size: 11.5px;
+      color: var(--text-sec);
+    }
+    .creator-mini {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 14px;
+    }
+    .creator-mini img {
+      width: 48px;
+      height: 48px;
+      border-radius: 7px;
+      object-fit: cover;
+      object-position: center 20%;
+      border: 1px solid var(--amber-border);
+      flex-shrink: 0;
+    }
+
+    /* Sections */
+    .section { padding: 54px 0; border-top: 1px solid var(--border); }
+    .section-head { text-align: center; max-width: 720px; margin: 0 auto 34px; }
+    .eyebrow {
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--amber-light);
+      margin-bottom: 8px;
+    }
+    h2 { font-size: clamp(23px, 3vw, 32px); font-weight: 800; letter-spacing: -0.4px; margin-bottom: 10px; }
+    .section-desc { font-size: 15px; color: var(--text-sec); }
+
+    /* Before / After compare */
+    .compare-row { display: flex; flex-wrap: wrap; gap: 18px; }
+    .compare-box {
+      flex: 1 1 320px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 22px;
+    }
+    .compare-box.pro { border-color: var(--amber-border); background: linear-gradient(180deg, rgba(245,158,11,0.06), var(--bg-panel)); }
+    .compare-box h3 { font-size: 17px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .list-clean { list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px; color: var(--text-sec); }
+    .list-clean li strong { color: var(--text); }
+
+    /* Tools cards (pure flexbox) */
+    .tools-flex { display: flex; flex-wrap: wrap; gap: 14px; }
+    .tool-card {
+      flex: 1 1 250px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .tool-card:hover { border-color: var(--amber-border); }
+    .tool-tag {
+      align-self: flex-start;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: var(--amber-soft);
+      color: var(--amber-light);
+    }
+    .tool-card h3 { font-size: 15.5px; font-weight: 800; color: #FFFFFF; }
+    .tool-card p { font-size: 13px; color: var(--text-sec); }
+
+    /* Steps */
+    .steps-row { display: flex; flex-wrap: wrap; gap: 16px; }
+    .step-card {
+      flex: 1 1 260px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: var(--amber);
+      color: #111215;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+
+    /* Creator full banner */
+    .creator-section {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 28px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .creator-photo-wrap {
+      flex: 0 0 340px;
+      min-height: 360px;
+      position: relative;
+      background: #0D0E12;
+    }
+    .creator-photo-wrap img {
+      width: 100%;
+      height: 100%;
+      min-height: 360px;
+      object-fit: cover;
+      object-position: center 15%;
+      display: block;
+    }
+    .creator-copy { flex: 1 1 380px; padding: 28px 30px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Pricing */
+    .pricing-card {
+      max-width: 680px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.09), var(--bg-panel) 45%);
+      border: 1.5px solid var(--amber);
+      border-radius: 10px;
+      padding: 30px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .price-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .price-old { font-size: 14px; color: var(--text-muted); text-decoration: line-through; }
+    .price-now { font-size: 38px; font-weight: 900; color: #FFFFFF; line-height: 1.1; }
+    .price-now small { font-size: 15px; font-weight: 700; color: var(--amber-light); }
+    .price-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 20px 0 24px;
+      font-size: 14px;
+      color: #E5E7EB;
+    }
+    .founders-meter {
+      background: var(--bg-root);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .meter-track {
+      height: 8px;
+      background: var(--bg-elevated);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 12%;
+      background: linear-gradient(90deg, #F59E0B, #FBBF24);
+      border-radius: 4px;
+      transition: width 0.5s ease;
+    }
+
+    /* FAQ */
+    .faq-list { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    details.faq-item {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+    }
+    details.faq-item summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 14.5px;
+      color: #FFFFFF;
+      list-style: none;
+    }
+    details.faq-item p { margin-top: 9px; font-size: 13.5px; color: var(--text-sec); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 42px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Modal Pré-venda fallback */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(8, 9, 12, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 440px;
+      max-width: 100%;
+      background: var(--bg-panel);
+      border: 1px solid var(--amber-border);
+      border-radius: 9px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    @media (max-width: 760px) {
+      .nav-links { display: none; }
+      .creator-photo-wrap { flex: 1 1 100%; min-height: 280px; }
+      .pricing-card { padding: 22px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar-alert">
+    🔥 LOTE FUNDADORES: As <strong>300 primeiras licenças</strong> são <strong>100% VITALÍCIAS</strong> (sem mensalidade) — <span id="topbar-slots">300 vagas restantes</span>
+  </div>
+
+  <nav class="nav">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <img src="assets/dropcut-icon-256.png" alt="DropCut Studio" />
+        <div>
+          <div class="brand-name">DropCut Studio <span style="font-size:11px;color:#FBBF24;font-weight:700;">v1.3</span></div>
+          <div class="brand-by">by @rogerhenriqueofficial</div>
+        </div>
+      </a>
+      <div class="nav-links">
+        <a href="#ferramentas">13 Ferramentas IA</a>
+        <a href="#como-funciona">Como Funciona</a>
+        <a href="#oferta">Licença Vitalícia</a>
+        <a href="#faq">Dúvidas</a>
+      </div>
+      <a href="#oferta" class="btn btn-amber btn-sm">Garantir Vaga Vitalícia →</a>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="container hero-wrap">
+      <div class="hero-left">
+        <div class="pill-row">
+          <span class="pill">Adobe Premiere Pro 2024–2026</span>
+          <span class="pill green">Windows &amp; Mac (Apple Silicon + Intel)</span>
+        </div>
+
+        <h1>
+          Decupe Shows, DVDs e Aftermovies em <span class="hl">Minutos</span> Direto no Premiere Pro.
+        </h1>
+
+        <p class="hero-sub">
+          O <strong>DropCut Studio</strong> analisa seus takes com IA, descarta tremidas e chão, corrige rotação sem re-encode, sincroniza até <strong>50 câmeras</strong> no Multicam, separa Stems offline e entrega cortes no BPM — tudo dentro de um único painel.
+        </p>
+
+        <div class="hero-cta-row">
+          <a href="#oferta" class="btn btn-amber js-go-checkout">GARANTIR LICENÇA VITALÍCIA →</a>
+          <a href="#ferramentas" class="btn btn-ghost">Ver todas as 13 ferramentas</a>
+        </div>
+
+        <div class="trust-strip">
+          <span>✔ <b>Ativação instantânea</b> por e-mail</span>
+          <span>✔ <b>100% Vitalício</b> p/ os 300 primeiros</span>
+          <span>✔ <b>Processamento local</b> no seu PC/Mac</span>
+        </div>
+      </div>
+
+      <div class="hero-right">
+        <div class="preview-card">
+          <img src="assets/panel-preview.png" alt="Painel DropCut Studio rodando dentro do Adobe Premiere Pro" />
+          <div class="preview-caption">
+            <span>Painel nativo dentro do Adobe Premiere Pro</span>
+            <strong style="color:#FBBF24;">Motor IA Local Offline</strong>
+          </div>
+        </div>
+
+        <div class="creator-mini">
+          <img src="assets/creator-hero.jpg" alt="Roger Henrique @rogerhenriqueofficial" />
+          <div>
+            <div style="font-size:12.5px;font-weight:800;color:#FFFFFF;">Criado por @rogerhenriqueofficial</div>
+            <div style="font-size:12px;color:#9CA3AF;">Feito na prática real de quem edita shows, DVDs e aftermovies toda semana.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANTES vs DEPOIS -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">POR QUE O DROPCUT MUDA SEU JOGO</div>
+        <h2>Pare de perder a madrugada decupando take por take</h2>
+        <p class="section-desc">Menos trabalho mecânico repetitivo. Mais tempo para entrega criativa, color grading e pegar mais eventos no mês.</p>
+      </div>
+
+      <div class="compare-row">
+        <div class="compare-box">
+          <h3>❌ Edição Manual Tradicional</h3>
+          <ul class="list-clean">
+            <li>Horas assistindo centenas de takes brutos para achar partes sem tremor</li>
+            <li>Takes em pé gravados de lado dando trabalho manual para girar</li>
+            <li>Multicam falhando em som de show estourado ou sem áudio de câmera</li>
+            <li>Ficar caçando SFX, overlays e marcando batida da música no olho</li>
+            <li>Sair do Premiere para baixar áudio/referência ou separar vocal</li>
+          </ul>
+        </div>
+
+        <div class="compare-box pro">
+          <h3>⚡ Com o DropCut Studio no Premiere</h3>
+          <ul class="list-clean">
+            <li><strong>Auto Edit IA:</strong> decupa takes da timeline ou pasta e corta fora tremidas</li>
+            <li><strong>Rotação Neural sem Perda:</strong> detecta e gira takes verticais automaticamente</li>
+            <li><strong>Multicam até 50 câmeras:</strong> alinha câmeras + áudio de mesa com precisão</li>
+            <li><strong>Stems IA + BPM &amp; Grid:</strong> separa voz/bateria/baixo e marca batidas na timeline</li>
+            <li><strong>Pack SFX + Overlays 1080p + LUTs + Speed Studio GPU</strong> no mesmo painel</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 13 FERRAMENTAS -->
+  <section class="section" id="ferramentas">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">SUÍTE COMPLETA NO PREMIERE PRO</div>
+        <h2>13 Ferramentas Profissionais em 1 Painel</h2>
+        <p class="section-desc">Tudo integrado com a sua timeline aberta do Premiere Pro — compatível com Windows e macOS (M1/M2/M3/M4/M5 e Intel).</p>
+      </div>
+
+      <div class="tools-flex">
+        <div class="tool-card">
+          <span class="tool-tag">IA</span>
+          <h3>Auto Edit IA (Decupagem)</h3>
+          <p>Analisa os takes frame a frame, identifica tremidas/chão, escolhe melhores momentos ou decupa tudo e aplica SFX nos cortes.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">ATÉ 50 CÂMS</span>
+          <h3>Multicam Preciso (DVD)</h3>
+          <p>Sincroniza câmeras e áudio da mesa com alta precisão. O que vier sem áudio compatível fica isolado na faixa "NÃO SINCRONIZADO".</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">ÁUDIO IA</span>
+          <h3>Stems IA &amp; EQ Gráfico</h3>
+          <p>Separe Voz, Bateria, Baixo e Harmonia direto no seu computador (100% offline) e jogue nas faixas do Premiere.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">RITMO</span>
+          <h3>BPM &amp; Beat Grid</h3>
+          <p>Detecta o BPM exato e a melhor parte da música (drop/refrão), criando marcadores prontos na sequência.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">SEM PERDA</span>
+          <h3>Rotação Inteligente</h3>
+          <p>Corrige takes gravados em 9:16/deitados em lote sem perda de qualidade e sem re-encode pesado.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">PACK INCLUSO</span>
+          <h3>SFX, FX Vídeo &amp; Transições</h3>
+          <p>Biblioteca de whooshes, impactos, risers, flash/shake e transições aplicadas direto na agulha da timeline.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">1080P</span>
+          <h3>Overlays &amp; Presets</h3>
+          <p>Fumaça, flares, texturas e presets .prfpset aplicáveis em 1 clique — mais suporte às suas próprias pastas.</p>
+        </div>
+        <div class="tool-card">
+          <span class="tool-tag">COR &amp; SPEED</span>
+          <h3>LUTs S-Log3 + Speed Studio + Social</h3>
+          <p>Detecta perfil LOG/Rec.709 automaticamente, aplica curvas de velocidade suaves na GPU e baixa referências YT/IG/TT.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMO FUNCIONA -->
+  <section class="section" id="como-funciona">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">SIMPLES DO COMEÇO AO FIM</div>
+        <h2>Da compra ao Premiere em menos de 3 minutos</h2>
+        <p class="section-desc">Instalador oficial leve e guiado para Windows (.exe) e Mac (.dmg), sem complicação de arquivos soltos.</p>
+      </div>
+
+      <div class="steps-row">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <h3>Compra Segura com Seu E-mail</h3>
+          <p style="font-size:13.5px;color:#9CA3AF;">Você garante sua licença na Kiwify usando seu e-mail principal. Sua licença vitalícia já fica vinculada a esse e-mail.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <h3>Login no Instalador Guiado</h3>
+          <p style="font-size:13.5px;color:#9CA3AF;">Baixe o instalador (Windows ou Mac), entre com seu e-mail e senha, veja o guia visual de uso e clique em Instalar no Premiere.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <h3>Premiere Já Abre Logado</h3>
+          <p style="font-size:13.5px;color:#9CA3AF;">Acesse <b>Janela → Extensões → DropCut</b>. O plugin já abre logado, com atualizações em 1 clique e botão de logoff se trocar de PC.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CRIADOR -->
+  <section class="section">
+    <div class="container">
+      <div class="creator-section">
+        <div class="creator-photo-wrap">
+          <img src="assets/creator-hero.jpg" alt="Roger Henrique @rogerhenriqueofficial" />
+        </div>
+        <div class="creator-copy">
+          <div class="eyebrow" style="margin-bottom:0;">CRIADO POR QUEM VIVE DE EDIÇÃO</div>
+          <h2 style="margin-bottom:4px;">@rogerhenriqueofficial</h2>
+          <p style="color:#D1D5DB;font-size:14.5px;">
+            “Eu desenvolvi o DropCut Studio para resolver a dor real de quem edita DVD, show ao vivo, evento corporativo e aftermovie sob pressão de prazo. Cada botão existe porque eu precisava ganhar horas na ilha de edição sem perder qualidade.”
+          </p>
+          <p style="color:#9CA3AF;font-size:13.5px;">
+            Suporte direto, atualizações constantes entregues dentro do próprio plugin (botão Update no rodapé) e comunidade de editores que faturam alto com audiovisual.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OFERTA VITALÍCIA -->
+  <section class="section" id="oferta">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">EDIÇÃO FUNDADORES — VAGAS LIMITADAS</div>
+        <h2>Garanta sua Licença 100% Vitalícia</h2>
+        <p class="section-desc">Apenas os <strong>300 primeiros compradores</strong> recebem acesso vitalício definitivo. Depois disso, o plugin passa para assinatura recorrente.</p>
+      </div>
+
+      <div class="pricing-card">
+        <div class="price-head">
+          <div>
+            <span class="pill" id="offer-mode-pill">LOTE FUNDADORES • 300 VAGAS</span>
+            <div style="margin-top:8px;">
+              <div class="price-old" id="price-old-el">De R$ 497,00 (Plano Anual futuro)</div>
+              <div class="price-now" id="price-now-el">R$ 247,00 <small>à vista ou 12x</small></div>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <span class="pill green">✔ Windows + Mac inclusos</span>
+          </div>
+        </div>
+
+        <div class="founders-meter">
+          <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
+            <span>Vagas Vitalícias Fundadores</span>
+            <span style="color:#FBBF24;" id="founders-counter-text">Carregando vagas...</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" id="founders-meter-fill"></div></div>
+        </div>
+
+        <ul class="price-list">
+          <li>✅ <b>Licença 100% Vitalícia</b> (sem mensalidade nem anuidade — válida p/ os 300 primeiros)</li>
+          <li>✅ <b>13 Ferramentas completas</b> dentro do Adobe Premiere Pro (Auto Edit IA, Multicam 50 câms, Stems, BPM, Overlays, LUTs, Speed Studio)</li>
+          <li>✅ <b>Windows e macOS</b> (Apple Silicon &amp; Intel) inclusos na sua conta</li>
+          <li>✅ <b>Atualizações automáticas</b> direto pelo botão Update dentro do plugin</li>
+          <li>✅ <b>1 Computador ativo por vez</b> (troque de PC/Mac livremente fazendo logoff ou novo login)</li>
+          <li>✅ <b>Garantia incondicional de 7 dias</b> direto pela plataforma</li>
+        </ul>
+
+        <a href="#checkout" id="main-checkout-btn" class="btn btn-amber" style="width:100%;padding:16px;font-size:15.5px;">
+          GARANTIR MINHA LICENÇA VITALÍCIA AGORA →
+        </a>
+        <div style="text-align:center;font-size:11.5px;color:#9CA3AF;margin-top:10px;">
+          🔒 Pagamento processado com segurança • Acesso enviado para o e-mail da compra
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section" id="faq">
+    <div class="container">
+      <div class="section-head">
+        <div class="eyebrow">DÚVIDAS FREQUENTES</div>
+        <h2>Tudo transparente antes de garantir</h2>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>A licença dos 300 primeiros é realmente vitalícia mesmo?</summary>
+          <p>Sim! As primeiras 300 contas liberadas ficam marcadas no sistema como Vitalício (#001/300 a #300/300), sem mensalidade e sem expiração.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Posso instalar no Windows e também no Mac?</summary>
+          <p>Sim! Você pode baixar o instalador Windows (.exe) ou Mac (.dmg) e entrar com seu e-mail. A segurança permite 1 computador ativo por vez: ao entrar em outro PC/Mac, o computador anterior é desconectado automaticamente.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Precisa de internet super rápida para usar no dia a dia?</summary>
+          <p>Não. Toda a análise de vídeo, FFmpeg, Auto Edit IA, Stems IA, Multicam e Overlays rodam 100% no seu computador. A internet é usada apenas para validar seu login e baixar atualizações.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Quais versões do Adobe Premiere Pro são compatíveis?</summary>
+          <p>Compatível com Adobe Premiere Pro 2024, 2025 e 2026 (UXP oficial) no Windows 10/11 (64-bit) e macOS (M1/M2/M3/M4/M5 e Intel).</p>
+        </details>
+        <details class="faq-item">
+          <summary>Como recebo meu acesso após a compra?</summary>
+          <p>Assim que o pagamento é confirmado na Kiwify, sua licença é ativada no mesmo e-mail usado na compra. Basta baixar o instalador, entrar com seu e-mail e clicar para instalar no Premiere.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <div style="font-weight:700;color:#D1D5DB;margin-bottom:4px;">DropCut Studio v1.3 • Desenvolvido por @rogerhenriqueofficial</div>
+      <div>Adobe Premiere Pro é marca registrada da Adobe Inc. Todos os direitos reservados.</div>
+    </div>
+  </footer>
+
+  <!-- MODAL FALLBACK ANTES DE COLAR LINK KIWIFY -->
+  <div class="modal-backdrop" id="checkout-modal">
+    <div class="modal-box">
+      <div style="font-size:17px;font-weight:800;color:#FBBF24;">Garantir Vaga Fundador Vitalício</div>
+      <p style="font-size:13px;color:#D1D5DB;">
+        Para concluir sua reserva agora ou falar com o suporte antes do checkout direto, chame no Instagram oficial <b>@rogerhenriqueofficial</b> informando seu e-mail!
+      </p>
+      <a id="modal-ig-link" href="https://instagram.com/rogerhenriqueofficial" target="_blank" rel="noopener" class="btn btn-amber">Falar com @rogerhenriqueofficial →</a>
+      <button type="button" class="btn btn-ghost btn-sm" id="modal-close-btn">Voltar para a página</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURAÇÃO RÁPIDA DA LANDING PAGE (EDITE APENAS ESTES CAMPOS)
+    // =========================================================================
+    const DROPCUT_LP_CONFIG = {
+      // Cole aqui o link real de checkout da sua Kiwify quando criar o produto:
+      KIWIFY_CHECKOUT_URL: "",
+      // Preço mostrado na página (ex: "R$ 197,00" na pré-venda ou "R$ 247,00"):
+      PRICE_NOW: "R$ 247,00",
+      PRICE_OLD: "De R$ 497,00 (após as 300 vagas)",
+      // Modo "pre-venda" ou "lancamento":
+      OFFER_BADGE: "LOTE FUNDADORES • 300 VAGAS VITALÍCIAS",
+      FOUNDERS_API: "https://dropcut-beta-gate.dropcut-rhfilmes.workers.dev/api/public/founders",
+      INSTAGRAM_URL: "https://instagram.com/rogerhenriqueofficial"
+    };
+
+    (function initLandingPage() {
+      document.getElementById("price-now-el").innerHTML =
+        DROPCUT_LP_CONFIG.PRICE_NOW + ' <small>à vista ou 12x</small>';
+      document.getElementById("price-old-el").textContent = DROPCUT_LP_CONFIG.PRICE_OLD;
+      document.getElementById("offer-mode-pill").textContent = DROPCUT_LP_CONFIG.OFFER_BADGE;
+      document.getElementById("modal-ig-link").href = DROPCUT_LP_CONFIG.INSTAGRAM_URL;
+
+      const modal = document.getElementById("checkout-modal");
+      document.getElementById("modal-close-btn").onclick = () => modal.classList.remove("open");
+
+      const handleCheckoutClick = (e) => {
+        if (DROPCUT_LP_CONFIG.KIWIFY_CHECKOUT_URL && /^https?:\/\//i.test(DROPCUT_LP_CONFIG.KIWIFY_CHECKOUT_URL)) {
+          return;
+        }
+        e.preventDefault();
+        modal.classList.add("open");
+      };
+
+      const mainBtn = document.getElementById("main-checkout-btn");
+      if (DROPCUT_LP_CONFIG.KIWIFY_CHECKOUT_URL) {
+        mainBtn.href = DROPCUT_LP_CONFIG.KIWIFY_CHECKOUT_URL;
+        mainBtn.target = "_blank";
+        mainBtn.rel = "noopener";
+      }
+      mainBtn.addEventListener("click", handleCheckoutClick);
+
+      // Live Founders Slot Counter (real-time from Cloudflare KV)
+      fetch(DROPCUT_LP_CONFIG.FOUNDERS_API)
+        .then((r) => r.json())
+        .then((d) => {
+          if (!d || !d.ok) return;
+          const used = Number(d.lifetimeUsed || 0);
+          const limit = Number(d.lifetimeLimit || 300);
+          const rem = Math.max(0, limit - used);
+          const pct = Math.max(6, Math.min(100, Math.round((used / limit) * 100)));
+          document.getElementById("founders-counter-text").textContent =
+            used + " preenchidas • " + rem + " de " + limit + " restantes";
+          document.getElementById("topbar-slots").textContent =
+            rem + " de " + limit + " vagas restantes";
+          document.getElementById("founders-meter-fill").style.width = pct + "%";
+        })
+        .catch(() => {
+          document.getElementById("founders-counter-text").textContent = "300 vagas vitalícias disponíveis";
+        });
+    })();
+  </script>
+</body>
+</html>
