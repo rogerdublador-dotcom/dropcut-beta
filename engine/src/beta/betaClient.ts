@@ -145,6 +145,13 @@ function signSession(s: Omit<StoredBetaSession, "sig">): string {
     .digest("hex");
 }
 
+function signSessionV2(s: Omit<StoredBetaSession, "sig">): string {
+  const hwKey = createHash("sha256").update(`${getMachineId()}|DropCut_RHFilmes_Beta_2026_v2`).digest("hex");
+  return createHmac("sha256", hwKey)
+    .update(`${s.code}|${s.machineId}|${s.activatedAt}|${s.expiresAt}|${s.lastServerCheckAt}|${Boolean(s.owner)}`)
+    .digest("hex");
+}
+
 async function readBetaConfig(): Promise<BetaConfig> {
   const envUrl = (process.env.DROPCUT_BETA_API_URL || "").trim().replace(/\/+$/, "");
   try {
@@ -169,7 +176,7 @@ async function readStoredSession(): Promise<StoredBetaSession | null> {
   try {
     const raw = await readFile(getSessionFilePath(), "utf-8");
     const parsed = JSON.parse(raw) as StoredBetaSession;
-    const expectedSig = signSession({
+    const base: Omit<StoredBetaSession, "sig"> = {
       email: parsed.email,
       code: parsed.code,
       sessionToken: parsed.sessionToken,
@@ -183,8 +190,10 @@ async function readStoredSession(): Promise<StoredBetaSession | null> {
       expiresAt: parsed.expiresAt,
       lastServerCheckAt: parsed.lastServerCheckAt,
       owner: parsed.owner,
-    });
-    if (parsed.sig !== expectedSig || parsed.machineId !== getMachineId()) {
+    };
+    const expectedV3 = signSession(base);
+    const expectedV2 = signSessionV2(base);
+    if ((parsed.sig !== expectedV3 && parsed.sig !== expectedV2) || parsed.machineId !== getMachineId()) {
       return null;
     }
     return parsed;

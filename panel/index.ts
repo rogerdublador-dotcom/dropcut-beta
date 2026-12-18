@@ -8107,5 +8107,5 @@ window.addEventListener("load", () => {
     }
   }, 110);
 
-  logMsg("DropCut Studio v1.2 pronto para edição.", "ok");
+  logMsg("DropCut Studio v1.3 pronto para edição.", "ok");
 });
