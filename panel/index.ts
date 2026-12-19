@@ -7561,6 +7561,8 @@ function formatBetaRemaining(ms: number): string {
   return `${Math.max(1, mins)}m`;
 }
 
+let offlineRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
 function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false): void {
   activeBetaStatus = st;
   const gate = $("beta-gate-modal");
@@ -7574,15 +7576,27 @@ function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false):
 
   if (engineOffline || !st) {
     gate.classList.add("open");
-    titleEl.textContent = "Entrar no DropCut Studio";
+    titleEl.textContent = "Conectando ao DropCut Engine...";
     introEl.style.display = "block";
+    introEl.textContent =
+      "Aguardando o motor local responder em 127.0.0.1:48720. Se acabou de ligar o PC, aguarde alguns segundos ou clique em Reconectar Motor.";
     expBox.style.display = "none";
-    formEl.style.display = "flex";
-    errEl.style.display = "block";
-    errEl.textContent = "Inicie ou reconecte o DropCut Engine para validar sua conta neste computador.";
+    formEl.style.display = "none";
+    errEl.style.display = "none";
     timerLbl.textContent = "Suporte";
     accBtnLbl.textContent = "Conta";
+    if (!offlineRetryTimer) {
+      offlineRetryTimer = setTimeout(() => {
+        offlineRetryTimer = null;
+        void refreshBetaGate();
+      }, 3000);
+    }
     return;
+  }
+
+  if (offlineRetryTimer) {
+    clearTimeout(offlineRetryTimer);
+    offlineRetryTimer = null;
   }
 
   if (st.authenticated && !st.expired && !st.kicked) {
@@ -7605,6 +7619,8 @@ function applyBetaUiState(st: BetaStatusResponse | null, engineOffline = false):
 
   $("account-modal").classList.remove("open");
   gate.classList.add("open");
+  introEl.innerHTML =
+    'Entre com o mesmo <b>e-mail da compra</b> e sua senha para liberar todos os recursos neste computador (<b>1 PC ativo por licença</b>).';
   timerLbl.textContent = st.expired ? "Encerrada" : "Suporte";
   accBtnLbl.textContent = "Login";
 
