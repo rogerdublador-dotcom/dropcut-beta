@@ -1972,23 +1972,28 @@ fs.writeFileSync(
 class DropCutInstallerProgram {
   [STAThread]
   static void Main(string[] args) {
-    if (args != null && args.Length > 0 && args[0].Equals("--silent-update", StringComparison.OrdinalIgnoreCase)) {
+    if (args != null && args.Length > 0 && (args[0].Equals("--silent-update", StringComparison.OrdinalIgnoreCase) || args[0].Equals("--silent-quiet", StringComparison.OrdinalIgnoreCase))) {
+      bool quiet = args[0].Equals("--silent-quiet", StringComparison.OrdinalIgnoreCase);
       try {
         System.Threading.Thread.Sleep(900);
         DropCutStudioWindow.InstallPayloadCore(delegate {});
-        System.Windows.MessageBox.Show(
-          "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua conta e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
-          "DropCut Studio v1.3 — Atualização Concluída",
-          System.Windows.MessageBoxButton.OK,
-          System.Windows.MessageBoxImage.Information
-        );
+        if (!quiet) {
+          System.Windows.MessageBox.Show(
+            "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua conta e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
+            "DropCut Studio v1.3 — Atualização Concluída",
+            System.Windows.MessageBoxButton.OK,
+            System.Windows.MessageBoxImage.Information
+          );
+        }
       } catch (Exception ex) {
-        System.Windows.MessageBox.Show(
-          "Erro ao aplicar atualização automática: " + ex.Message + "\\n\\nFeche o Premiere e execute o instalador normalmente.",
-          "DropCut Studio v1.3 — Atualização",
-          System.Windows.MessageBoxButton.OK,
-          System.Windows.MessageBoxImage.Warning
-        );
+        if (!quiet) {
+          System.Windows.MessageBox.Show(
+            "Erro ao aplicar atualização automática: " + ex.Message + "\\n\\nFeche o Premiere e execute o instalador normalmente.",
+            "DropCut Studio v1.3 — Atualização",
+            System.Windows.MessageBoxButton.OK,
+            System.Windows.MessageBoxImage.Warning
+          );
+        }
       }
       return;
     }

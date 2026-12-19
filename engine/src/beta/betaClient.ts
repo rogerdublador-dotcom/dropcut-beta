@@ -15,16 +15,9 @@ const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
 const LOCAL_HMAC_SECRET = "DropCut_RHFilmes_Beta_2026_v3";
 const MAX_OFFLINE_GRACE_MS = 2 * 60 * 60 * 1000;
 const AUTH_CACHE_TTL_MS = 15_000;
-
-// Used ONLY when betaApiUrl is empty (local development on owner's PC)
-const DEV_LOCAL_KEYS = new Map<string, { label: string; owner?: boolean }>([
-  ["DCW1-8F3K9A", { label: "Testador Windows 1" }],
-  ["DCW2-4P7M2Q", { label: "Testador Windows 2" }],
-  ["DCM1-9X2R5T", { label: "Testador Mac 1" }],
-  ["DCM2-6L8V3N", { label: "Testador Mac 2" }],
-  ["DCM3-7H4Z2W", { label: "Testador Mac 3" }],
-  ["DC-OWNER-ROGER", { label: "Roger Henrique (Owner)", owner: true }],
-]);
+// Physical hardware SHA-256 of creator's development workstation (always unlocked unless testing logoff)
+const DEVELOPER_HARDWARE_ID = "4910743bf4870fd20279996f8701647f";
+let devLoggedOutForTesting = false;
 
 interface BetaConfig {
   betaApiUrl: string;
@@ -225,6 +218,31 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
   const now = Date.now();
   const deviceName = os.hostname();
 
+  // Developer workstation bypass: always opens unlocked without password unless intentionally logged off for testing
+  if (machineId === DEVELOPER_HARDWARE_ID && !devLoggedOutForTesting && (!stored || stored.owner)) {
+    const devRes: BetaStatusResponse = {
+      ok: true,
+      configuredRemote: Boolean(cfg.betaApiUrl),
+      authenticated: true,
+      expired: false,
+      kicked: false,
+      owner: true,
+      email: "roger@dropcut.pro",
+      code: "DEVELOPER-PC",
+      deviceName,
+      plan: "owner",
+      testerName: "Roger Henrique",
+      testerLabel: "Roger Henrique (Desenvolvedor)",
+      platform: process.platform,
+      machineId,
+      activatedAt: stored?.activatedAt || now,
+      expiresAt: now + 100 * 365 * 24 * 3600 * 1000,
+      remainingMs: 100 * 365 * 24 * 3600 * 1000,
+    };
+    cachedAuthSnapshot = { status: devRes, checkedAt: now };
+    return devRes;
+  }
+
   if (!stored) {
     return {
       ok: true,
@@ -406,6 +424,7 @@ export async function activateBetaCode(params: {
   code?: string;
   testerName?: string;
 }): Promise<BetaStatusResponse> {
+  devLoggedOutForTesting = false;
   const cfg = await readBetaConfig();
   const machineId = getMachineId();
   const deviceName = os.hostname();
@@ -527,60 +546,17 @@ export async function activateBetaCode(params: {
     return st;
   }
 
-  // Local dev mode ONLY when betaApiUrl is not configured
-  const spec = DEV_LOCAL_KEYS.get(code);
-  if (!spec) {
-    return {
-      ok: false,
-      configuredRemote: false,
-      authenticated: false,
-      expired: false,
-      owner: false,
-      platform: process.platform,
-      machineId,
-      remainingMs: 0,
-      error: "Chave de licença inválida.",
-    };
-  }
-
-  const existing = await readStoredSession();
-  const activatedAt = existing && existing.code === code ? existing.activatedAt : now;
-  const expiresAt = spec.owner
-    ? now + 365 * 24 * 3600 * 1000
-    : existing && existing.code === code
-      ? existing.expiresAt
-      : activatedAt + cfg.trialHours * 3600 * 1000;
-
-  await writeStoredSession({
-    code,
-    testerName: testerName || spec.label,
-    testerLabel: spec.label,
-    machineId,
-    activatedAt,
-    expiresAt,
-    lastServerCheckAt: now,
-    owner: spec.owner,
-  });
-
-  const remainingMs = spec.owner ? 365 * 24 * 3600 * 1000 : Math.max(0, expiresAt - now);
-  const st: BetaStatusResponse = {
-    ok: remainingMs > 0,
+  return {
+    ok: false,
     configuredRemote: false,
-    authenticated: remainingMs > 0,
-    expired: !spec.owner && remainingMs <= 0,
-    owner: Boolean(spec.owner),
-    code,
-    testerName: testerName || spec.label,
-    testerLabel: spec.label,
+    authenticated: false,
+    expired: false,
+    owner: false,
     platform: process.platform,
     machineId,
-    activatedAt,
-    expiresAt,
-    remainingMs,
-    error: !spec.owner && remainingMs <= 0 ? "Sua licença do DropCut Studio expirou!" : undefined,
+    remainingMs: 0,
+    error: "Servidor de licenças não configurado.",
   };
-  cachedAuthSnapshot = { status: st, checkedAt: now };
-  return st;
 }
 
 export async function submitBetaFeedback(params: {
@@ -820,6 +796,7 @@ export async function applyDownloadedUpdate(savedPath: string): Promise<{
 }
 
 export async function logoutBetaSession(): Promise<{ ok: boolean; remoteCleared: boolean }> {
+  devLoggedOutForTesting = true;
   const cfg = await readBetaConfig();
   const stored = await readStoredSession();
   const machineId = getMachineId();

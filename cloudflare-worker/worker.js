@@ -27,9 +27,7 @@ const DEFAULT_RELEASE = {
     "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.3.0/DropCut-Mac.dmg",
 };
 
-const DEFAULT_KEYS = {
-  "DCW1-8F3K9A": { label: "Legado 1", expectedOs: "any", hours: 48 },
-};
+const DEFAULT_KEYS = {};
 
 function corsHeaders() {
   return {
