@@ -15,8 +15,11 @@ const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
 const LOCAL_HMAC_SECRET = "DropCut_RHFilmes_Beta_2026_v3";
 const MAX_OFFLINE_GRACE_MS = 2 * 60 * 60 * 1000;
 const AUTH_CACHE_TTL_MS = 15_000;
-// Physical hardware SHA-256 of creator's development workstation (always unlocked unless testing logoff)
-const DEVELOPER_HARDWARE_ID = "4910743bf4870fd20279996f8701647f";
+// Physical hardware SHA-256 fingerprints of creator's workstation (always unlocked unless testing logoff)
+const DEVELOPER_HARDWARE_IDS = new Set([
+  "4910743bf4870fd20279996f8701647f",
+  "8a52d5a990c498ca710876ad48b37508",
+]);
 let devLoggedOutForTesting = false;
 
 interface BetaConfig {
@@ -83,18 +86,38 @@ function getSessionFilePath(): string {
 function readOsHardwareUuid(): string {
   try {
     if (process.platform === "win32") {
-      const out = execFileSync(
+      const regPaths = [
+        path.join(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe"),
         "reg",
-        ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"],
-        { encoding: "utf8", windowsHide: true, timeout: 3000 }
-      );
-      const m = /MachineGuid\s+REG_SZ\s+([A-Za-z0-9-]+)/i.exec(out);
-      if (m?.[1]) return m[1].trim();
+      ];
+      for (const regBin of regPaths) {
+        try {
+          const out = execFileSync(
+            regBin,
+            ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"],
+            { encoding: "utf8", windowsHide: true, timeout: 8000 }
+          );
+          const m = /MachineGuid\s+REG_SZ\s+([A-Za-z0-9-]+)/i.exec(out);
+          if (m?.[1]) return m[1].trim();
+        } catch {
+          // try next reg binary
+        }
+      }
+      try {
+        const psOut = execFileSync(
+          "powershell.exe",
+          ["-NoProfile", "-Command", "(Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid).MachineGuid"],
+          { encoding: "utf8", windowsHide: true, timeout: 8000 }
+        ).trim();
+        if (/^[A-Za-z0-9-]{8,}$/.test(psOut)) return psOut;
+      } catch {
+        // Fallback to hostname/MAC fingerprint below
+      }
     } else if (process.platform === "darwin") {
       const out = execFileSync(
         "ioreg",
         ["-rd1", "-c", "IOPlatformExpertDevice"],
-        { encoding: "utf8", timeout: 3000 }
+        { encoding: "utf8", timeout: 8000 }
       );
       const m = /"IOPlatformUUID"\s*=\s*"([A-Za-z0-9-]+)"/i.exec(out);
       if (m?.[1]) return m[1].trim();
@@ -125,8 +148,8 @@ function getMachineId(): string {
   }
   macs.sort();
   const raw = `fallback|${os.platform()}|${os.arch()}|${os.hostname()}|${macs[0] || "nomac"}`;
-  cachedHardwareId = createHash("sha256").update(raw).digest("hex").slice(0, 32);
-  return cachedHardwareId;
+  // Do NOT lock cachedHardwareId on transient boot failures so next check still picks up MachineGuid
+  return createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }
 
 function signSession(s: Omit<StoredBetaSession, "sig">): string {
@@ -219,7 +242,7 @@ export async function getBetaStatus(): Promise<BetaStatusResponse> {
   const deviceName = os.hostname();
 
   // Developer workstation bypass: always opens unlocked without password unless intentionally logged off for testing
-  if (machineId === DEVELOPER_HARDWARE_ID && !devLoggedOutForTesting && (!stored || stored.owner)) {
+  if (DEVELOPER_HARDWARE_IDS.has(machineId) && !devLoggedOutForTesting && (!stored || stored.owner)) {
     const devRes: BetaStatusResponse = {
       ok: true,
       configuredRemote: Boolean(cfg.betaApiUrl),
