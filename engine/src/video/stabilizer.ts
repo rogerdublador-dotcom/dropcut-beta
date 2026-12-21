@@ -198,7 +198,7 @@ async function stabilizeViaVidstab2Pass(
         "-i",
         inputPath,
         "-vf",
-        `vidstabdetect=shakiness=${spec.shakiness}:accuracy=${spec.accuracy}:result=${trfName}`,
+        `vidstabdetect=fileformat=ascii:shakiness=${spec.shakiness}:accuracy=${spec.accuracy}:result=${trfName}`,
         "-f",
         "null",
         "-",
