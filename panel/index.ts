@@ -8040,6 +8040,110 @@ async function maybeShowWelcomeTourOnFirstRun(): Promise<void> {
   }
 }
 
+function setupUxpDockedScrollSupport(): void {
+  const mainContent = document.getElementById("main-content");
+  const sfxScrollWrap = document.querySelector("#tab-sfx .sfx-scroll-wrap") as HTMLElement | null;
+  let lastVh = -1;
+
+  const syncViewportLayout = () => {
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+    if (vh <= 0 || vh === lastVh) return;
+    lastVh = vh;
+
+    if (vh > 320) {
+      document.documentElement.style.height = `${vh}px`;
+      document.body.style.height = `${vh}px`;
+    } else {
+      document.documentElement.style.height = "";
+      document.body.style.height = "";
+    }
+  };
+
+  syncViewportLayout();
+  setTimeout(syncViewportLayout, 200);
+  setTimeout(syncViewportLayout, 800);
+
+  window.addEventListener("resize", () => {
+    lastVh = -1;
+    syncViewportLayout();
+  });
+
+  // In UXP docked panels, changing tabs or opening drawers can require a fresh scroll bounds check
+  document.querySelectorAll(".nav-tool").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      lastVh = -1;
+      setTimeout(syncViewportLayout, 40);
+    });
+  });
+
+  const subpixelRemainder = new WeakMap<HTMLElement, number>();
+
+  const isScrollableInDir = (el: HTMLElement, dy: number): boolean => {
+    const oy = window.getComputedStyle(el).overflowY;
+    if (oy !== "auto" && oy !== "scroll") return false;
+    if (el.scrollHeight <= el.clientHeight + 2) return false;
+    if (dy > 0) return el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    if (dy < 0) return el.scrollTop > 1;
+    return false;
+  };
+
+  const findScrollTarget = (target: EventTarget | null, dy: number): HTMLElement | null => {
+    let cur = target instanceof HTMLElement ? target : null;
+    while (cur && cur !== document.documentElement) {
+      if (isScrollableInDir(cur, dy)) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+
+    const sfxTab = document.getElementById("tab-sfx");
+    if (sfxTab?.classList.contains("active") && sfxScrollWrap && isScrollableInDir(sfxScrollWrap, dy)) {
+      return sfxScrollWrap;
+    }
+    if (mainContent && isScrollableInDir(mainContent, dy)) {
+      return mainContent;
+    }
+    if (document.body.scrollHeight > document.body.clientHeight + 2) {
+      return document.body;
+    }
+    if (document.documentElement.scrollHeight > document.documentElement.clientHeight + 2) {
+      return document.documentElement;
+    }
+    return mainContent;
+  };
+
+  // Docked UXP panels on Windows can swallow native mouse wheel / trackpad scrolling inside flex containers;
+  // only apply fallback scroll if native scrolling did not move scrollTop after the event tick.
+  document.addEventListener(
+    "wheel",
+    (ev: WheelEvent) => {
+      if (ev.ctrlKey) return;
+      let dy = ev.deltaY;
+      if (ev.deltaMode === 1) dy *= 34;
+      else if (ev.deltaMode === 2) dy *= 240;
+      if (!Number.isFinite(dy) || Math.abs(dy) < 0.05) return;
+
+      const scroller = findScrollTarget(ev.target, dy);
+      if (!scroller) return;
+
+      const beforeTop = scroller.scrollTop;
+      setTimeout(() => {
+        if (Math.abs(scroller.scrollTop - beforeTop) >= 0.5) {
+          return;
+        }
+        const total = dy + (subpixelRemainder.get(scroller) ?? 0);
+        const step = Math.trunc(total);
+        subpixelRemainder.set(scroller, total - step);
+        if (step !== 0) {
+          const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+          scroller.scrollTop = Math.max(0, Math.min(maxTop, beforeTop + step));
+        }
+      }, 24);
+    },
+    { passive: true }
+  );
+}
+
 function dismissWelcomeTour(): void {
   $("welcome-tour-modal").classList.remove("open");
   safeWritePref("dropcut.v1WelcomeSeen", "1");
@@ -8356,6 +8460,7 @@ window.addEventListener("load", () => {
   setupTabs();
   setupControls();
   setupBetaModals();
+  setupUxpDockedScrollSupport();
   updateCustomFolderClearButtons();
   ($("input-pexels-key") as HTMLInputElement).value = savedPexelsKey;
   ($("input-pixabay-key") as HTMLInputElement).value = savedPixabayKey;
