@@ -1,6 +1,7 @@
 import { spawn, execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,8 @@ export type DownloadFormat =
   | "video-480";
 
 export type DownloadPlatform = "YouTube" | "TikTok" | "Instagram" | "Spotify" | "Web";
+
+export type DownloadSubFolder = "Áudios" | "Vídeos" | "Raiz";
 
 export interface QualityOption {
   id: DownloadFormat;
@@ -46,6 +49,7 @@ export interface DownloadJob {
   url: string;
   platform: DownloadPlatform;
   format: DownloadFormat;
+  subFolder?: DownloadSubFolder;
   status: "queued" | "downloading" | "converting" | "done" | "error";
   progress: number;
   stage: string;
@@ -61,10 +65,17 @@ export interface DownloadedMediaItem {
   filePath: string;
   platform: DownloadPlatform;
   isAudio: boolean;
+  subFolder: DownloadSubFolder;
   ext: string;
   sizeMb: number;
   modifiedAt: number;
 }
+
+const YT_DLP_UTF8_ENV: NodeJS.ProcessEnv = {
+  ...process.env,
+  PYTHONIOENCODING: "utf-8",
+  PYTHONUTF8: "1",
+};
 
 export function getBundledYtDlpPath(): string {
   const pkgRoot = fs.existsSync(path.join(__dirname, "..", "..", "package.json"))
@@ -91,8 +102,55 @@ export async function resolveYtDlpBinary(): Promise<string | null> {
 }
 
 export function getDownloadsDir(customDir?: string): string {
-  if (customDir && customDir.trim()) return customDir;
+  if (customDir && customDir.trim()) return customDir.trim();
   return path.join(os.homedir(), "Downloads", "DropCut Downloads");
+}
+
+export function getOrganizedSubdir(
+  baseDir: string,
+  format: DownloadFormat
+): { targetDir: string; subFolder: "Áudios" | "Vídeos" } {
+  const isAudio = format.startsWith("audio");
+  const subFolder: "Áudios" | "Vídeos" = isAudio ? "Áudios" : "Vídeos";
+  return {
+    targetDir: path.join(baseDir, subFolder),
+    subFolder,
+  };
+}
+
+/**
+ * Extracts and normalizes a media URL even if the user pasted extra share-sheet text
+ * from Instagram/TikTok/YouTube, and removes single-video Mix/Radio list noise.
+ */
+export function extractCleanMediaUrl(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new Error("Cole um link válido antes de continuar.");
+  }
+  if (trimmed.startsWith("ytsearch")) {
+    return trimmed;
+  }
+
+  const match = /https?:\/\/[^\s"'<>]+/i.exec(trimmed);
+  const candidate = (match ? match[0] : trimmed).replace(/[),.;]+$/, "");
+  const parsed = new URL(candidate);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("A URL deve começar com http:// ou https://");
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host.includes("youtube.com") && parsed.pathname === "/watch" && parsed.searchParams.has("v")) {
+    parsed.searchParams.delete("list");
+    parsed.searchParams.delete("index");
+    parsed.searchParams.delete("start_radio");
+    parsed.searchParams.delete("pp");
+  } else if (host.includes("youtu.be")) {
+    parsed.searchParams.delete("list");
+    parsed.searchParams.delete("index");
+    parsed.searchParams.delete("start_radio");
+  }
+
+  return parsed.toString();
 }
 
 export function detectPlatform(rawUrl: string): DownloadPlatform {
@@ -111,7 +169,8 @@ function friendlyDownloadError(stderr: string, platform: DownloadPlatform): stri
     s.includes("login required") ||
     s.includes("cookies") ||
     s.includes("private") ||
-    s.includes("requested content is not available")
+    s.includes("requested content is not available") ||
+    s.includes("empty media response")
   ) {
     return `${platform} exigiu login ou o vídeo é privado/restrito. Use um link público aberto ou baixe manualmente e carregue pelo botão de arquivo.`;
   }
@@ -123,6 +182,24 @@ function friendlyDownloadError(stderr: string, platform: DownloadPlatform): stri
   }
   const cleanLine = stderr.trim().split(/\r?\n/).filter(Boolean).pop();
   return cleanLine || `Falha ao processar link (${platform}).`;
+}
+
+function getPlatformExtraAttempts(platform: DownloadPlatform): string[][] {
+  if (platform === "TikTok" || platform === "Instagram") {
+    return [
+      ["--impersonate", "Chrome-136"],
+      ["--impersonate", "Chrome-152"],
+      [],
+    ];
+  }
+  if (platform === "YouTube" || platform === "Spotify") {
+    return [
+      [],
+      ["--extractor-args", "youtube:player_client=android,tv_embedded,web"],
+      ["--impersonate", "Chrome-136"],
+    ];
+  }
+  return [[], ["--impersonate", "Chrome-136"]];
 }
 
 async function resolveSpotifyTrackQuery(spotifyUrl: string): Promise<{
@@ -224,7 +301,6 @@ async function fetchThumbnailDataUrl(candidateUrls: Array<string | undefined>): 
         return `data:image/png;base64,${raw.toString("base64")}`;
       }
 
-      // Convert .webp / .avif / anything else into universal JPEG for Adobe UXP <img>
       const converted = await convertImageBytesToJpegDataUrl(raw);
       if (converted) return converted;
     } catch {
@@ -239,57 +315,71 @@ async function fetchThumbnailDataUrl(candidateUrls: Array<string | undefined>): 
  * downloading so the user can review & confirm what will be downloaded.
  */
 export async function inspectDownloadUrl(rawUrl: string): Promise<DownloadInspectResult> {
-  const trimmed = rawUrl.trim();
-  const parsed = new URL(trimmed);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("A URL deve começar com http:// ou https://");
-  }
+  const cleanedUrl = extractCleanMediaUrl(rawUrl);
 
   const ytDlp = await resolveYtDlpBinary();
   if (!ytDlp) {
     throw new Error(`yt-dlp não encontrado em "${getBundledYtDlpPath()}".`);
   }
 
-  const platform = detectPlatform(trimmed);
-  let targetArg = trimmed;
+  const platform = detectPlatform(cleanedUrl);
+  let targetArg = cleanedUrl;
   let note: string | undefined;
   let fallbackThumb: string | undefined;
   let fallbackTitle: string | undefined;
 
   if (platform === "Spotify") {
-    const sp = await resolveSpotifyTrackQuery(trimmed);
+    const sp = await resolveSpotifyTrackQuery(cleanedUrl);
     targetArg = sp.searchQuery;
     fallbackTitle = sp.displayTitle;
     fallbackThumb = sp.thumbnail;
     note = "Spotify usa proteção DRM; prévia localizada no YouTube para você confirmar.";
   }
 
-  const args = [
-    "--dump-single-json",
-    "--no-playlist",
-    "--no-warnings",
-    "--skip-download",
-    targetArg,
-  ];
-
+  const extraAttempts = getPlatformExtraAttempts(platform);
   let jsonText = "";
-  try {
-    const { stdout } = await execFileAsync(ytDlp, args, {
-      windowsHide: true,
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    jsonText = stdout;
-  } catch (err) {
-    const stderr =
-      (err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err));
-    throw new Error(friendlyDownloadError(stderr, platform));
+  let lastStderr = "";
+
+  for (const extra of extraAttempts) {
+    const args = [
+      "--dump-single-json",
+      "--no-playlist",
+      "--no-warnings",
+      "--no-cache-dir",
+      "--encoding",
+      "utf-8",
+      "--skip-download",
+      ...extra,
+      targetArg,
+    ];
+    try {
+      const { stdout } = await execFileAsync(ytDlp, args, {
+        windowsHide: true,
+        maxBuffer: 24 * 1024 * 1024,
+        env: YT_DLP_UTF8_ENV,
+      });
+      if (stdout && stdout.trim().startsWith("{")) {
+        jsonText = stdout;
+        break;
+      }
+    } catch (err) {
+      lastStderr =
+        (err as { stderr?: string })?.stderr || (err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  if (!jsonText) {
+    throw new Error(friendlyDownloadError(lastStderr, platform));
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const infoRaw = JSON.parse(jsonText) as Record<string, any>;
   const info = Array.isArray(infoRaw.entries) && infoRaw.entries[0] ? infoRaw.entries[0] : infoRaw;
 
-  const resolvedUrl = String(info.webpage_url || targetArg);
+  const resolvedUrl =
+    platform === "Spotify"
+      ? String(info.webpage_url || targetArg)
+      : cleanedUrl;
   const title = String(info.title || fallbackTitle || "Mídia sem título");
   const uploader = String(info.uploader || info.channel || info.creator || platform);
   const durationSeconds = Number(info.duration || 0);
@@ -336,7 +426,7 @@ export async function inspectDownloadUrl(rawUrl: string): Promise<DownloadInspec
   videoOptions.push({ id: "video-480", label: "480p Rápido", kind: "video" });
 
   return {
-    originalUrl: trimmed,
+    originalUrl: cleanedUrl,
     resolvedUrl,
     platform,
     title,
@@ -352,10 +442,11 @@ export async function inspectDownloadUrl(rawUrl: string): Promise<DownloadInspec
 interface DownloadMetaRecord {
   platform: DownloadPlatform;
   title?: string;
+  subFolder?: DownloadSubFolder;
 }
 
-async function readDownloadIndex(outDir: string): Promise<Record<string, DownloadMetaRecord>> {
-  const idxPath = path.join(outDir, ".dropcut-downloads.json");
+async function readDownloadIndex(baseDir: string): Promise<Record<string, DownloadMetaRecord>> {
+  const idxPath = path.join(baseDir, ".dropcut-downloads.json");
   try {
     const raw = await readFile(idxPath, "utf8");
     return JSON.parse(raw) as Record<string, DownloadMetaRecord>;
@@ -365,14 +456,82 @@ async function readDownloadIndex(outDir: string): Promise<Record<string, Downloa
 }
 
 async function saveDownloadIndexEntry(
-  outDir: string,
+  baseDir: string,
+  subFolder: DownloadSubFolder,
   fileName: string,
   record: DownloadMetaRecord
 ): Promise<void> {
-  const idxPath = path.join(outDir, ".dropcut-downloads.json");
-  const cur = await readDownloadIndex(outDir);
-  cur[fileName] = record;
+  const idxPath = path.join(baseDir, ".dropcut-downloads.json");
+  const cur = await readDownloadIndex(baseDir);
+  const relKey = subFolder === "Raiz" ? fileName : `${subFolder}/${fileName}`;
+  cur[relKey] = { ...record, subFolder };
+  cur[fileName] = { ...record, subFolder };
   await writeFile(idxPath, JSON.stringify(cur, null, 2), "utf8").catch(() => {});
+}
+
+function buildFormatArgs(format: DownloadFormat): string[] {
+  if (format === "audio-wav") {
+    return ["-x", "--audio-format", "wav", "--audio-quality", "0"];
+  }
+  if (format === "audio-mp3") {
+    return ["-x", "--audio-format", "mp3", "--audio-quality", "0"];
+  }
+  if (format === "audio-m4a") {
+    return ["-x", "--audio-format", "m4a", "--audio-quality", "0"];
+  }
+  if (format === "video-1080") {
+    return [
+      "-f",
+      "bv*[height<=1080][vcodec^=avc]+ba[ext=m4a]/bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+      "--merge-output-format",
+      "mp4",
+    ];
+  }
+  if (format === "video-720") {
+    return [
+      "-f",
+      "bv*[height<=720][vcodec^=avc]+ba[ext=m4a]/bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b",
+      "--merge-output-format",
+      "mp4",
+    ];
+  }
+  if (format === "video-480") {
+    return [
+      "-f",
+      "bv*[height<=480][vcodec^=avc]+ba[ext=m4a]/bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/b",
+      "--merge-output-format",
+      "mp4",
+    ];
+  }
+  return [
+    "-f",
+    "bv*[vcodec^=avc]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+    "--merge-output-format",
+    "mp4",
+  ];
+}
+
+async function findFallbackRecentOutput(
+  targetDir: string,
+  startedAtMs: number,
+  isAudio: boolean
+): Promise<string | null> {
+  const allowedRe = isAudio ? /\.(wav|mp3|m4a|aac)$/i : /\.(mp4|mov|mkv|webm)$/i;
+  const entries = await readdir(targetDir, { withFileTypes: true }).catch(() => []);
+  let bestPath: string | null = null;
+  let bestMtime = 0;
+
+  for (const e of entries) {
+    if (!e.isFile() || !allowedRe.test(e.name)) continue;
+    const full = path.join(targetDir, e.name);
+    const st = await stat(full).catch(() => null);
+    if (!st || st.size <= 0) continue;
+    if (st.mtimeMs >= startedAtMs - 2500 && st.mtimeMs > bestMtime) {
+      bestMtime = st.mtimeMs;
+      bestPath = full;
+    }
+  }
+  return bestPath;
 }
 
 export async function executeDownloadJob(
@@ -386,14 +545,7 @@ export async function executeDownloadJob(
   }
 ): Promise<void> {
   try {
-    const targetInput = opts.url.trim();
-    const isSearch = targetInput.startsWith("ytsearch");
-    if (!isSearch) {
-      const parsed = new URL(targetInput);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new Error("A URL deve começar com http:// ou https://");
-      }
-    }
+    const targetInput = extractCleanMediaUrl(opts.url);
 
     const ytDlp = await resolveYtDlpBinary();
     if (!ytDlp) {
@@ -403,119 +555,159 @@ export async function executeDownloadJob(
     }
 
     const ffmpegPath = getFfmpegBinary();
-    const outDir = getDownloadsDir(opts.outputDir);
-    await mkdir(outDir, { recursive: true });
+    const baseDir = getDownloadsDir(opts.outputDir);
+    const { targetDir, subFolder } = getOrganizedSubdir(baseDir, opts.format);
+    job.subFolder = subFolder;
+
+    await mkdir(baseDir, { recursive: true });
+    await mkdir(targetDir, { recursive: true });
 
     job.status = "downloading";
     job.progress = 8;
     job.stage = `Conectando em ${job.platform}...`;
 
-    const args: string[] = [
-      "--no-playlist",
-      "--newline",
-      "--no-warnings",
-      "--restrict-filenames",
-      "--ffmpeg-location",
-      path.dirname(ffmpegPath),
-      "-o",
-      path.join(outDir, "%(title).75B_[%(id)s].%(ext)s"),
-      "--print",
-      "after_move:filepath",
-    ];
+    const isAudio = opts.format.startsWith("audio");
+    const extraAttempts = getPlatformExtraAttempts(opts.platformHint ?? job.platform);
+    const formatArgs = buildFormatArgs(opts.format);
 
-    if (opts.format === "audio-wav") {
-      args.push("-x", "--audio-format", "wav", "--audio-quality", "0");
-    } else if (opts.format === "audio-mp3") {
-      args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
-    } else if (opts.format === "audio-m4a") {
-      args.push("-x", "--audio-format", "m4a", "--audio-quality", "0");
-    } else if (opts.format === "video-1080") {
-      args.push(
-        "-f",
-        "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
-        "--merge-output-format",
-        "mp4"
-      );
-    } else if (opts.format === "video-720") {
-      args.push(
-        "-f",
-        "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b",
-        "--merge-output-format",
-        "mp4"
-      );
-    } else if (opts.format === "video-480") {
-      args.push(
-        "-f",
-        "bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/b",
-        "--merge-output-format",
-        "mp4"
-      );
-    } else {
-      args.push("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "--merge-output-format", "mp4");
+    let downloadedPath = "";
+    let lastError: Error | null = null;
+
+    for (let attemptIdx = 0; attemptIdx < extraAttempts.length; attemptIdx++) {
+      const extra = extraAttempts[attemptIdx];
+      const startedAtMs = Date.now();
+      const pathMarkerFile = path.join(os.tmpdir(), `dropcut_dl_${randomUUID()}.txt`);
+
+      const args: string[] = [
+        "--no-playlist",
+        "--newline",
+        "--no-warnings",
+        "--no-cache-dir",
+        "--no-part",
+        "--force-overwrites",
+        "--restrict-filenames",
+        "--encoding",
+        "utf-8",
+        "--ffmpeg-location",
+        path.dirname(ffmpegPath),
+        "-o",
+        path.join(targetDir, "%(title).70B_[%(id)s].%(ext)s"),
+        "--print-to-file",
+        "after_move:filepath",
+        pathMarkerFile,
+        ...extra,
+        ...formatArgs,
+        targetInput,
+      ];
+
+      try {
+        downloadedPath = await new Promise<string>((resolve, reject) => {
+          const proc = spawn(ytDlp, args, {
+            windowsHide: true,
+            env: YT_DLP_UTF8_ENV,
+          });
+          let stderr = "";
+          let lastStdoutPath = "";
+
+          proc.stdout.on("data", (chunk: Buffer) => {
+            const text = chunk.toString("utf8");
+            const lines = text.split(/\r?\n/);
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line) continue;
+
+              const pctMatch = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
+              if (pctMatch) {
+                const p = Number(pctMatch[1]);
+                if (Number.isFinite(p)) {
+                  job.progress = Math.max(10, Math.min(88, Math.round(10 + p * 0.78)));
+                  job.stage = `Baixando de ${job.platform} (${subFolder})... ${Math.round(p)}%`;
+                }
+              } else if (
+                line.includes("[ExtractAudio]") ||
+                line.includes("[Merger]") ||
+                line.includes("[VideoRemuxer]")
+              ) {
+                job.status = "converting";
+                job.progress = 92;
+                job.stage = isAudio
+                  ? `Salvando áudio em ${subFolder}/...`
+                  : `Finalizando MP4 em ${subFolder}/...`;
+              } else if (fs.existsSync(line)) {
+                lastStdoutPath = line;
+              }
+            }
+          });
+
+          proc.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString("utf8");
+          });
+
+          proc.on("error", reject);
+          proc.on("close", async (code) => {
+            try {
+              let resolvedFile = "";
+              if (fs.existsSync(pathMarkerFile)) {
+                const markerRaw = await readFile(pathMarkerFile, "utf8").catch(() => "");
+                const candidate = markerRaw
+                  .split(/\r?\n/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .pop();
+                if (candidate && fs.existsSync(candidate)) {
+                  resolvedFile = candidate;
+                }
+              }
+              if (!resolvedFile && lastStdoutPath && fs.existsSync(lastStdoutPath)) {
+                resolvedFile = lastStdoutPath;
+              }
+              if (!resolvedFile && code === 0) {
+                const scanned = await findFallbackRecentOutput(targetDir, startedAtMs, isAudio);
+                if (scanned) resolvedFile = scanned;
+              }
+
+              await rm(pathMarkerFile, { force: true }).catch(() => {});
+
+              if (code === 0 && resolvedFile && fs.existsSync(resolvedFile)) {
+                resolve(resolvedFile);
+              } else if (code === 0) {
+                reject(new Error("Download terminou, mas o arquivo final não foi localizado no disco."));
+              } else {
+                reject(new Error(friendlyDownloadError(stderr, job.platform)));
+              }
+            } catch (closeErr) {
+              await rm(pathMarkerFile, { force: true }).catch(() => {});
+              reject(closeErr);
+            }
+          });
+        });
+
+        break;
+      } catch (err) {
+        await rm(pathMarkerFile, { force: true }).catch(() => {});
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attemptIdx < extraAttempts.length - 1) {
+          job.status = "downloading";
+          job.progress = 12;
+          job.stage = `Tentando rota alternativa em ${job.platform}...`;
+        }
+      }
     }
 
-    args.push(targetInput);
-
-    const downloadedPath = await new Promise<string>((resolve, reject) => {
-      const proc = spawn(ytDlp, args, { windowsHide: true });
-      let stderr = "";
-      let printedFilePath = "";
-
-      proc.stdout.on("data", (chunk: Buffer) => {
-        const text = chunk.toString();
-        const lines = text.split(/\r?\n/);
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-
-          const pctMatch = /\[download\]\s+(\d+(?:\.\d+)?)%/.exec(line);
-          if (pctMatch) {
-            const p = Number(pctMatch[1]);
-            if (Number.isFinite(p)) {
-              job.progress = Math.max(10, Math.min(88, Math.round(10 + p * 0.78)));
-              job.stage = `Baixando de ${job.platform}... ${Math.round(p)}%`;
-            }
-          } else if (
-            line.includes("[ExtractAudio]") ||
-            line.includes("[Merger]") ||
-            line.includes("[VideoRemuxer]")
-          ) {
-            job.status = "converting";
-            job.progress = 92;
-            job.stage = opts.format.startsWith("video")
-              ? "Finalizando vídeo MP4..."
-              : "Extraindo áudio limpo...";
-          } else if (fs.existsSync(line)) {
-            printedFilePath = line;
-          }
-        }
-      });
-
-      proc.stderr.on("data", (chunk: Buffer) => {
-        stderr += chunk.toString();
-      });
-
-      proc.on("error", reject);
-      proc.on("close", (code) => {
-        if (code === 0 && printedFilePath && fs.existsSync(printedFilePath)) {
-          resolve(printedFilePath);
-        } else if (code === 0) {
-          reject(new Error("Download terminou, mas o arquivo final não foi localizado no disco."));
-        } else {
-          reject(new Error(friendlyDownloadError(stderr, job.platform)));
-        }
-      });
-    });
+    if (!downloadedPath) {
+      throw lastError ?? new Error(`Falha ao baixar de ${job.platform}.`);
+    }
 
     const baseFile = path.basename(downloadedPath);
-    await saveDownloadIndexEntry(outDir, baseFile, {
+    await saveDownloadIndexEntry(baseDir, subFolder, baseFile, {
       platform: opts.platformHint ?? job.platform,
       title: opts.titleHint,
+      subFolder,
     });
 
     job.status = "done";
     job.progress = 100;
-    job.stage = "Download concluído!";
+    job.stage = `Salvo em ${subFolder}/`;
     job.filePath = downloadedPath;
     job.fileName = baseFile;
   } catch (err) {
@@ -527,44 +719,66 @@ export async function executeDownloadJob(
 
 export async function listDownloadedMedia(customDir?: string): Promise<{
   downloadDir: string;
+  audioDir: string;
+  videoDir: string;
   ytDlpReady: boolean;
   items: DownloadedMediaItem[];
 }> {
   const downloadDir = getDownloadsDir(customDir);
+  const audioDir = path.join(downloadDir, "Áudios");
+  const videoDir = path.join(downloadDir, "Vídeos");
   const ytDlp = await resolveYtDlpBinary();
   const items: DownloadedMediaItem[] = [];
+  const seenPaths = new Set<string>();
   const metaIndex = await readDownloadIndex(downloadDir);
 
-  if (fs.existsSync(downloadDir)) {
-    const entries = await readdir(downloadDir, { withFileTypes: true }).catch(() => []);
+  const scanDirs: Array<{ dirPath: string; subFolder: DownloadSubFolder }> = [
+    { dirPath: audioDir, subFolder: "Áudios" },
+    { dirPath: videoDir, subFolder: "Vídeos" },
+    { dirPath: downloadDir, subFolder: "Raiz" },
+  ];
+
+  for (const target of scanDirs) {
+    if (!fs.existsSync(target.dirPath)) continue;
+    const entries = await readdir(target.dirPath, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
       if (!e.isFile()) continue;
       const ext = path.extname(e.name).toLowerCase();
       if (!/\.(wav|mp3|m4a|aac|mp4|mov|mkv|webm)$/i.test(ext)) continue;
-      const full = path.join(downloadDir, e.name);
+      const full = path.join(target.dirPath, e.name);
+      if (seenPaths.has(full)) continue;
+      seenPaths.add(full);
+
       const info = await stat(full).catch(() => null);
-      if (!info) continue;
-      const rec = metaIndex[e.name];
+      if (!info || info.size <= 0) continue;
+
+      const relKey = target.subFolder === "Raiz" ? e.name : `${target.subFolder}/${e.name}`;
+      const rec = metaIndex[relKey] ?? metaIndex[e.name];
+      const isAudio = /\.(wav|mp3|m4a|aac)$/i.test(ext);
       const inferredPlatform: DownloadPlatform =
         rec?.platform ?? (/_\[[A-Za-z0-9_-]{11}\]/.test(e.name) ? "YouTube" : "Web");
 
       items.push({
-        id: e.name,
+        id: relKey,
         name: rec?.title || path.basename(e.name, ext),
         filePath: full,
         platform: inferredPlatform,
-        isAudio: /\.(wav|mp3|m4a|aac)$/i.test(ext),
+        isAudio,
+        subFolder: target.subFolder,
         ext: ext.replace(".", "").toUpperCase(),
         sizeMb: Number((info.size / (1024 * 1024)).toFixed(1)),
         modifiedAt: info.mtimeMs,
       });
     }
-    items.sort((a, b) => b.modifiedAt - a.modifiedAt);
   }
+
+  items.sort((a, b) => b.modifiedAt - a.modifiedAt);
 
   return {
     downloadDir,
+    audioDir,
+    videoDir,
     ytDlpReady: Boolean(ytDlp),
-    items: items.slice(0, 60),
+    items: items.slice(0, 80),
   };
 }

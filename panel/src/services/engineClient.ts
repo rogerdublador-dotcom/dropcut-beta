@@ -320,6 +320,7 @@ export interface DownloadJobStatus {
   url: string;
   platform: DownloadPlatform;
   format: DownloadFormat;
+  subFolder?: "Áudios" | "Vídeos" | "Raiz";
   status: "queued" | "downloading" | "converting" | "done" | "error";
   progress: number;
   stage: string;
@@ -334,6 +335,7 @@ export interface DownloadedMediaItem {
   filePath: string;
   platform: DownloadPlatform;
   isAudio: boolean;
+  subFolder?: "Áudios" | "Vídeos" | "Raiz";
   ext: string;
   sizeMb: number;
 }
@@ -344,6 +346,8 @@ export async function inspectDownloadUrlOnEngine(url: string): Promise<DownloadI
 
 export async function listDownloadsOnEngine(customDir?: string): Promise<{
   downloadDir: string;
+  audioDir: string;
+  videoDir: string;
   ytDlpReady: boolean;
   items: DownloadedMediaItem[];
 }> {
@@ -351,6 +355,8 @@ export async function listDownloadsOnEngine(customDir?: string): Promise<{
   const res = await fetch(`${ENGINE_BASE_URL}/downloads/list${qs}`);
   const data = (await res.json()) as {
     downloadDir?: string;
+    audioDir?: string;
+    videoDir?: string;
     ytDlpReady?: boolean;
     items?: DownloadedMediaItem[];
     error?: string;
@@ -360,6 +366,8 @@ export async function listDownloadsOnEngine(customDir?: string): Promise<{
   }
   return {
     downloadDir: data.downloadDir || "",
+    audioDir: data.audioDir || "",
+    videoDir: data.videoDir || "",
     ytDlpReady: Boolean(data.ytDlpReady),
     items: data.items ?? [],
   };

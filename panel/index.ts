@@ -108,6 +108,7 @@ import {
   type BestPartCandidate,
   type DownloadFormat,
   type DownloadInspectResult,
+  type DownloadPlatform,
   type DownloadedMediaItem,
   type EqBands,
   type LutItem,
@@ -679,6 +680,24 @@ let sfxRenderLimit = 30;
 let lastPremiereCtxKey = "";
 
 // Downloads state
+interface DlQueueEntry {
+  queueId: string;
+  url: string;
+  title: string;
+  platform: DownloadPlatform;
+  format: DownloadFormat;
+  isAudio: boolean;
+  subFolder: "Áudios" | "Vídeos";
+  saveToBin: boolean;
+  outputDir?: string;
+  status: "queued" | "downloading" | "converting" | "done" | "error";
+  progress: number;
+  stage: string;
+  filePath?: string;
+  fileName?: string;
+  error?: string;
+}
+
 let pendingDownloadPreview: DownloadInspectResult | null = null;
 let dlSelectedKind: "audio" | "video" = "audio";
 let dlSelectedFormat: DownloadFormat = "audio-wav";
@@ -686,6 +705,9 @@ let dlHistoryFilter = "Todos";
 let dlSaveToPremiereBin = false;
 let customDownloadDir: string | undefined = safeReadPref("dropcut.customDownloadDir");
 let downloadedItems: DownloadedMediaItem[] = [];
+let dlQueue: DlQueueEntry[] = [];
+let dlQueueRunning = false;
+let isInspectingDownload = false;
 
 // Video Transitions & Overlays state
 let trDurationSec = 0.5;
@@ -5246,6 +5268,129 @@ function setDownloadProgress(visible: boolean, pct = 0, stage = ""): void {
   setGlobalLoader(visible, stage || "Baixando mídia...", pct);
 }
 
+function renderDownloadQueue(): void {
+  const queueEl = $("dl-queue-list");
+  const clearBtn = $("btn-dl-clear-queue");
+  const hasCompletedOrError = dlQueue.some((q) => q.status === "done" || q.status === "error");
+  clearBtn.style.display = hasCompletedOrError ? "inline-flex" : "none";
+
+  if (dlQueue.length === 0) {
+    queueEl.style.display = "none";
+    queueEl.innerHTML = "";
+    return;
+  }
+
+  queueEl.style.display = "flex";
+  queueEl.innerHTML = "";
+
+  dlQueue.forEach((item, idx) => {
+    const card = document.createElement("div");
+    card.className = "stem-card";
+    card.style.flexDirection = "column";
+    card.style.alignItems = "stretch";
+    card.style.borderColor =
+      item.status === "error"
+        ? "rgba(239, 68, 68, 0.55)"
+        : item.status === "done"
+          ? "rgba(16, 185, 129, 0.45)"
+          : "rgba(245, 158, 11, 0.45)";
+
+    const statusBadgeText =
+      item.status === "done"
+        ? `✓ ${item.subFolder}/`
+        : item.status === "error"
+          ? "✕ Erro"
+          : item.status === "queued"
+            ? `#${idx + 1} Na fila`
+            : `${Math.round(item.progress)}%`;
+
+    const badgeColor =
+      item.status === "done"
+        ? "border-color:#10b981;color:#34d399;background-color:rgba(16,185,129,0.12);"
+        : item.status === "error"
+          ? "border-color:#ef4444;color:#fca5a5;background-color:rgba(239,68,68,0.12);"
+          : "border-color:#f59e0b;color:#fbbf24;background-color:rgba(245,158,11,0.12);";
+
+    const top = document.createElement("div");
+    top.style.display = "flex";
+    top.style.justifyContent = "space-between";
+    top.style.alignItems = "center";
+    top.style.marginBottom = "4px";
+
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "stem-title";
+    titleSpan.style.overflow = "hidden";
+    titleSpan.style.textOverflow = "ellipsis";
+    titleSpan.style.whiteSpace = "nowrap";
+    titleSpan.style.maxWidth = "210px";
+    titleSpan.textContent = `#${idx + 1} ${item.title}`;
+
+    const rightSpan = document.createElement("span");
+    rightSpan.className = "badge";
+    rightSpan.setAttribute("style", badgeColor);
+    rightSpan.textContent = `${item.platform} • ${item.isAudio ? "Áudio" : "Vídeo"} • ${statusBadgeText}`;
+
+    top.appendChild(titleSpan);
+    top.appendChild(rightSpan);
+    card.appendChild(top);
+
+    const stageLine = document.createElement("div");
+    stageLine.style.fontSize = "10px";
+    stageLine.style.color = item.status === "error" ? "#fca5a5" : "#9ca3af";
+    stageLine.style.marginBottom = item.status === "downloading" || item.status === "converting" ? "5px" : "0";
+    stageLine.textContent = item.status === "error" ? item.error || "Falha no download" : item.stage;
+    card.appendChild(stageLine);
+
+    if (item.status === "downloading" || item.status === "converting") {
+      const track = document.createElement("div");
+      track.className = "progress-track";
+      track.style.marginBottom = "0";
+      const fill = document.createElement("div");
+      fill.className = "progress-fill";
+      fill.style.width = `${Math.max(4, Math.min(100, item.progress))}%`;
+      track.appendChild(fill);
+      card.appendChild(track);
+    }
+
+    if (item.status === "error" || item.status === "done") {
+      const row = document.createElement("div");
+      row.className = "split-tl-row";
+      row.style.marginTop = "5px";
+      row.style.marginBottom = "0";
+
+      if (item.status === "error") {
+        const retryBtn = document.createElement("div");
+        retryBtn.className = "split-tl-btn";
+        retryBtn.setAttribute("role", "button");
+        retryBtn.textContent = "↻ Tentar Novamente";
+        retryBtn.addEventListener("click", () => {
+          item.status = "queued";
+          item.progress = 2;
+          item.stage = `Aguardando na fila -> ${item.subFolder}/`;
+          item.error = undefined;
+          renderDownloadQueue();
+          void processDownloadQueue();
+        });
+        row.appendChild(retryBtn);
+      }
+
+      const removeBtn = document.createElement("div");
+      removeBtn.className = "split-tl-btn danger";
+      removeBtn.setAttribute("role", "button");
+      removeBtn.style.flex = "0.45";
+      removeBtn.textContent = "Remover";
+      removeBtn.addEventListener("click", () => {
+        dlQueue = dlQueue.filter((q) => q.queueId !== item.queueId);
+        renderDownloadQueue();
+      });
+      row.appendChild(removeBtn);
+      card.appendChild(row);
+    }
+
+    queueEl.appendChild(card);
+  });
+}
+
 async function refreshDownloadsList(): Promise<void> {
   try {
     const res = await listDownloadsOnEngine(customDownloadDir);
@@ -5253,7 +5398,8 @@ async function refreshDownloadsList(): Promise<void> {
     $("dl-engine-badge").textContent = res.ytDlpReady
       ? "YT • TT • IG • SPOTIFY PRONTO"
       : "YT-DLP AUSENTE";
-    $("dl-folder-hint").textContent = `Pasta: ${res.downloadDir}`;
+    $("dl-folder-hint").textContent =
+      `Base: ${res.downloadDir}  |  Áudios -> ${res.audioDir}  |  Vídeos -> ${res.videoDir}`;
     renderDownloadsList();
   } catch (err) {
     logMsg(err instanceof Error ? err.message : String(err), "err");
@@ -5363,9 +5509,10 @@ function renderDownloadsList(): void {
     top.style.justifyContent = "space-between";
     top.style.alignItems = "center";
     top.style.marginBottom = "6px";
+    const subTag = item.subFolder ? `${item.subFolder}/ • ` : "";
     top.innerHTML = `
-      <span class="stem-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px;">${item.name}</span>
-      <span class="badge">${item.platform} • ${item.ext} • ${item.sizeMb}MB</span>
+      <span class="stem-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:175px;">${item.name}</span>
+      <span class="badge">${subTag}${item.platform} • ${item.ext} • ${item.sizeMb}MB</span>
     `;
     card.appendChild(top);
 
@@ -5466,24 +5613,28 @@ function renderDownloadsList(): void {
 }
 
 async function runInspectDownloadUrl(): Promise<void> {
-  if (isBusy) return;
-  const url = (($("dl-url-input") as HTMLTextAreaElement).value || "").trim();
-  if (!url) {
+  if (isInspectingDownload) return;
+  const rawInput = (($("dl-url-input") as HTMLTextAreaElement).value || "").trim();
+  if (!rawInput) {
     logMsg("Cole um link do YouTube, TikTok, Instagram ou Spotify primeiro.", "err");
     return;
   }
 
-  isBusy = true;
+  isInspectingDownload = true;
+  pendingDownloadPreview = null;
+  renderDownloadPreviewCard();
   setBtnDisabled("btn-dl-inspect", true);
   try {
     const online = await refreshEngineStatus();
     if (!online) throw new Error("Motor local offline.");
 
     logMsg("Buscando prévia e qualidades do link...", "info");
-    const preview = await inspectDownloadUrlOnEngine(url);
+    const preview = await inspectDownloadUrlOnEngine(rawInput);
     pendingDownloadPreview = preview;
-    dlSelectedKind = "audio";
-    dlSelectedFormat = preview.audioOptions[0]?.id ?? "audio-wav";
+    dlSelectedFormat =
+      dlSelectedKind === "video"
+        ? (preview.videoOptions[0]?.id ?? "video-best")
+        : (preview.audioOptions[0]?.id ?? "audio-wav");
     renderDownloadPreviewCard();
     logMsg(`Prévia pronta: "${preview.title}" (${preview.platform})`, "ok");
   } catch (err) {
@@ -5492,70 +5643,122 @@ async function runInspectDownloadUrl(): Promise<void> {
     logMsg(err instanceof Error ? err.message : String(err), "err");
   } finally {
     setBtnDisabled("btn-dl-inspect", false);
-    isBusy = false;
+    isInspectingDownload = false;
+  }
+}
+
+async function processDownloadQueue(): Promise<void> {
+  if (dlQueueRunning) return;
+  dlQueueRunning = true;
+
+  try {
+    while (true) {
+      const next = dlQueue.find((q) => q.status === "queued");
+      if (!next) break;
+
+      next.status = "downloading";
+      next.progress = 5;
+      next.stage = `Conectando em ${next.platform}...`;
+      renderDownloadQueue();
+      setDownloadProgress(true, 5, `Baixando "${next.title}"...`);
+
+      try {
+        const online = await refreshEngineStatus();
+        if (!online) throw new Error("Motor local offline.");
+
+        logMsg(`Iniciando download (${next.format} -> ${next.subFolder}/): ${next.title}`, "info");
+        const jobId = await startDownloadOnEngine({
+          url: next.url,
+          format: next.format,
+          platformHint: next.platform,
+          titleHint: next.title,
+          outputDir: next.outputDir,
+        });
+
+        let finishedFile = "";
+        let finishedPath = "";
+        while (true) {
+          const job = await getDownloadJobStatus(jobId);
+          next.progress = job.progress;
+          next.stage = job.stage;
+          if (job.status === "converting") next.status = "converting";
+          renderDownloadQueue();
+          setDownloadProgress(true, job.progress, `[${next.subFolder}] ${job.stage}`);
+
+          if (job.status === "done") {
+            finishedFile = job.fileName || job.filePath || "";
+            finishedPath = job.filePath || "";
+            break;
+          }
+          if (job.status === "error") {
+            throw new Error(job.error || "Erro desconhecido no download.");
+          }
+          await new Promise((r) => setTimeout(r, 550));
+        }
+
+        next.status = "done";
+        next.progress = 100;
+        next.fileName = finishedFile;
+        next.filePath = finishedPath;
+        next.stage = `Concluído em ${next.subFolder}/: ${finishedFile}`;
+        renderDownloadQueue();
+        await refreshDownloadsList();
+
+        if (next.saveToBin && finishedPath) {
+          try {
+            await sendDownloadedFileToPremiereBin(finishedPath, next.title);
+          } catch (binErr) {
+            logMsg(binErr instanceof Error ? binErr.message : String(binErr), "err");
+          }
+        }
+
+        logMsg(
+          `Baixado em ${next.subFolder}/: "${finishedFile}"! Você já pode colar outro link ou usar abaixo.`,
+          "ok"
+        );
+      } catch (err) {
+        next.status = "error";
+        next.progress = 0;
+        next.error = err instanceof Error ? err.message : String(err);
+        next.stage = next.error;
+        renderDownloadQueue();
+        logMsg(`Erro em "${next.title}": ${next.error}`, "err");
+      }
+    }
+  } finally {
+    dlQueueRunning = false;
+    setDownloadProgress(false, 0, "");
   }
 }
 
 async function runConfirmDownload(): Promise<void> {
-  if (isBusy || !pendingDownloadPreview) return;
+  if (!pendingDownloadPreview) return;
   const pv = pendingDownloadPreview;
+  const isAudio = dlSelectedKind === "audio";
+  const subFolder: "Áudios" | "Vídeos" = isAudio ? "Áudios" : "Vídeos";
 
-  isBusy = true;
-  setBtnDisabled("btn-dl-confirm", true);
-  setDownloadProgress(true, 5, `Baixando "${pv.title}"...`);
+  dlQueue.unshift({
+    queueId: `dlq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    url: pv.resolvedUrl,
+    title: pv.title,
+    platform: pv.platform,
+    format: dlSelectedFormat,
+    isAudio,
+    subFolder,
+    saveToBin: dlSaveToPremiereBin,
+    outputDir: customDownloadDir,
+    status: "queued",
+    progress: 2,
+    stage: `Na fila -> pasta ${subFolder}/`,
+  });
 
-  try {
-    const online = await refreshEngineStatus();
-    if (!online) throw new Error("Motor local offline.");
+  // Clear preview & URL immediately so user can paste the 2nd/3rd video or music right away
+  pendingDownloadPreview = null;
+  ($("dl-url-input") as HTMLTextAreaElement).value = "";
+  renderDownloadPreviewCard();
+  renderDownloadQueue();
 
-    logMsg(`Iniciando download (${dlSelectedFormat}): ${pv.title}`, "info");
-    const jobId = await startDownloadOnEngine({
-      url: pv.resolvedUrl,
-      format: dlSelectedFormat,
-      platformHint: pv.platform,
-      titleHint: pv.title,
-      outputDir: customDownloadDir,
-    });
-
-    let finishedFile = "";
-    let finishedPath = "";
-    while (true) {
-      const job = await getDownloadJobStatus(jobId);
-      setDownloadProgress(true, job.progress, job.stage);
-      if (job.status === "done") {
-        finishedFile = job.fileName || job.filePath || "";
-        finishedPath = job.filePath || "";
-        break;
-      }
-      if (job.status === "error") {
-        throw new Error(job.error || "Erro desconhecido no download.");
-      }
-      await new Promise((r) => setTimeout(r, 600));
-    }
-
-    pendingDownloadPreview = null;
-    renderDownloadPreviewCard();
-    await refreshDownloadsList();
-
-    if (dlSaveToPremiereBin && finishedPath) {
-      try {
-        await sendDownloadedFileToPremiereBin(finishedPath, pv.title);
-      } catch (binErr) {
-        logMsg(binErr instanceof Error ? binErr.message : String(binErr), "err");
-      }
-    }
-
-    logMsg(
-      `Baixado com sucesso: "${finishedFile}"! Escolha abaixo se quer ouvir, tirar voz/beat ou enviar para timeline.`,
-      "ok"
-    );
-  } catch (err) {
-    setDownloadProgress(false, 0, "");
-    logMsg(err instanceof Error ? err.message : String(err), "err");
-  } finally {
-    setBtnDisabled("btn-dl-confirm", false);
-    isBusy = false;
-  }
+  void processDownloadQueue();
 }
 
 async function runBeatDetection(): Promise<void> {
@@ -6632,14 +6835,36 @@ function setupControls(): void {
     else safeRemovePref("dropcut.pixabayKey");
   });
 
-  // Downloads Tab (Prévia + Qualidade + Confirmação + Filtros de Lista)
+  // Downloads Tab (Prévia + Qualidade + Fila + Subpastas Áudios/Vídeos)
   $("btn-dl-inspect").addEventListener("click", () => void runInspectDownloadUrl());
+
+  $("dl-url-input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      void runInspectDownloadUrl();
+    }
+  });
+
+  $("dl-url-input").addEventListener("input", () => {
+    const val = (($("dl-url-input") as HTMLTextAreaElement).value || "").trim();
+    if (pendingDownloadPreview && val !== pendingDownloadPreview.originalUrl) {
+      pendingDownloadPreview = null;
+      renderDownloadPreviewCard();
+    }
+  });
+
+  $("btn-dl-clear-queue").addEventListener("click", () => {
+    dlQueue = dlQueue.filter((q) => q.status === "queued" || q.status === "downloading" || q.status === "converting");
+    renderDownloadQueue();
+  });
 
   $("btn-dl-clear-url").addEventListener("click", () => {
     ($("dl-url-input") as HTMLTextAreaElement).value = "";
     pendingDownloadPreview = null;
     renderDownloadPreviewCard();
-    setDownloadProgress(false, 0, "");
+    if (!dlQueueRunning) {
+      setDownloadProgress(false, 0, "");
+    }
   });
 
   $("dl-kind-audio").addEventListener("click", () => {

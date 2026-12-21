@@ -5223,7 +5223,7 @@
           </div>
 
           <div style="font-size:11px;color:#94a3b8;line-height:1.4;margin-bottom:8px;">
-            Cole um link do <b>YouTube</b>, <b>TikTok</b>, <b>Instagram</b> ou <b>Spotify</b> (faixa). Veja a prévia e escolha a qualidade antes de baixar.
+            Cole um link do <b>YouTube</b>, <b>TikTok</b>, <b>Instagram</b> ou <b>Spotify</b> (faixa). Áudios vão direto para <b>Áudios/</b> e vídeos para <b>Vídeos/</b> na sua fila.
           </div>
 
           <textarea
@@ -5273,11 +5273,11 @@
             <div class="radio-group" style="margin-bottom:8px;">
               <div id="dl-kind-audio" class="mode-btn selected">
                 <strong>Só Áudio</strong>
-                Música limpa (WAV/MP3)
+                Salva em /Áudios (WAV/MP3)
               </div>
               <div id="dl-kind-video" class="mode-btn">
                 <strong>Vídeo + Áudio</strong>
-                Clipe em MP4 (HD/FullHD)
+                Salva em /Vídeos (MP4 HD)
               </div>
             </div>
 
@@ -5292,7 +5292,7 @@
             <div class="radio-group" style="margin-bottom:8px;">
               <div id="dl-dest-plugin" class="mode-btn selected">
                 <strong>Só no Plugin (Pasta)</strong>
-                Fica pronto na lista abaixo
+                Organiza em Áudios/ e Vídeos/
               </div>
               <div id="dl-dest-bin" class="mode-btn">
                 <strong>+ Aba Compartilhamento</strong>
@@ -5301,7 +5301,7 @@
             </div>
 
             <div style="font-size:11px;color:#e2e8f0;font-weight:700;margin-bottom:6px;text-align:center;">
-              Deseja confirmar e baixar este arquivo?
+              Deseja colocar este item na fila de download?
             </div>
             <div class="split-tl-row" style="margin-bottom:0;">
               <div id="btn-dl-confirm" class="split-tl-btn" role="button" style="flex:1;background-color:#D97706;border-color:#F59E0B;">
@@ -5329,13 +5329,17 @@
 
         <div class="card">
           <div class="card-title">
-            <span>Arquivos Baixados</span>
+            <span>Fila &amp; Arquivos Baixados</span>
             <div style="display:flex;align-items:center;">
+              <span id="btn-dl-clear-queue" class="badge" style="display:none;cursor:pointer;margin-right:5px;border-color:rgba(245, 158, 11, 0.45);color:#FBBF24;">Limpar Fila</span>
               <span id="btn-dl-reset-dir" class="badge" style="display:none;cursor:pointer;margin-right:5px;border-color:rgba(239, 68, 68, 0.45);color:#FCA5A5;">Pasta Padrão</span>
               <span id="btn-dl-pick-dir" class="badge violet" style="cursor:pointer;margin-right:5px;">Pasta...</span>
               <span id="dl-refresh-btn" class="badge" style="cursor:pointer;">Atualizar</span>
             </div>
           </div>
+
+          <!-- FILA EM TEMPO REAL DE DOWNLOADS -->
+          <div id="dl-queue-list" class="stems-list" style="display:none;margin-bottom:8px;"></div>
 
           <div class="sfx-cat-row" style="margin-bottom:6px;">
             <div data-dlfilter="Todos" class="sfx-cat-pill dl-filter-pill active" role="button">Todos</div>
@@ -5347,7 +5351,7 @@
             <div data-dlfilter="Vídeos" class="sfx-cat-pill dl-filter-pill" role="button">Vídeos</div>
           </div>
 
-          <div id="dl-folder-hint" style="font-size:10px;color:#cbd5e1;margin-bottom:7px;word-break:break-all;"></div>
+          <div id="dl-folder-hint" style="font-size:10px;color:#cbd5e1;margin-bottom:7px;word-break:break-all;line-height:1.35;"></div>
           <div id="dl-history-list" class="stems-list" style="margin-bottom:0;"></div>
         </div>
       </div>
