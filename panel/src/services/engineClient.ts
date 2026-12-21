@@ -467,8 +467,32 @@ export async function startMulticamJobOnEngine(payload: {
   referenceTrackIndex: number;
   clips: MulticamClipInput[];
   sequentialReferenceFromDisk?: boolean;
+  useXmlTimeFallback?: boolean;
 }): Promise<{ jobId: string; status: string }> {
   return postJson<{ jobId: string; status: string }>("/multicam/start", payload);
+}
+
+export interface XmlCameraGroup {
+  cameraIndex: number;
+  cameraKey: string;
+  label: string;
+  modelName: string;
+  count: number;
+  files: string[];
+}
+
+export async function scanXmlCamerasOnEngine(dirPath: string): Promise<{
+  ok: boolean;
+  cameras: XmlCameraGroup[];
+  totalVideos: number;
+  xmlMatchedCount: number;
+}> {
+  return postJson<{
+    ok: boolean;
+    cameras: XmlCameraGroup[];
+    totalVideos: number;
+    xmlMatchedCount: number;
+  }>("/multicam/scan-xml-cameras", { dirPath });
 }
 
 export async function getMulticamJobStatusOnEngine(jobId: string): Promise<MulticamJobStatus> {
@@ -564,6 +588,82 @@ export async function detectRotateOrientationOnEngine(
 
 export function getRotateThumbUrl(filePath: string, angle: RotateAngle): string {
   return `${ENGINE_BASE_URL}/rotate/thumb?path=${encodeURIComponent(filePath)}&angle=${angle}&t=${Date.now()}`;
+}
+
+export type StabilizeProfile = "handheld" | "steady" | "locked";
+export type StabilizeEngineMode = "auto" | "gyroflow" | "vidstab";
+export type StabilizeStorageMode = "second-folder" | "replace-same-folder";
+
+export interface StabilizeInspectItem {
+  filePath: string;
+  fileName: string;
+  hasXml: boolean;
+  hasRtmdStream: boolean;
+  hasGyroTelemetry: boolean;
+  recommendedMethod: "gyroflow" | "vidstab";
+  cameraLabel: string;
+  fpsText: string;
+  statusBadge: string;
+  summary: string;
+}
+
+export interface StabilizeInspectResponse {
+  gyroflowInstalled: boolean;
+  gyroflowPath: string | null;
+  items: StabilizeInspectItem[];
+  gyroClipsCount: number;
+  opticalClipsCount: number;
+  summary: string;
+}
+
+export interface StabilizeBatchJobStatus {
+  id: string;
+  status: "queued" | "processing" | "done" | "error";
+  progress: number;
+  stage: string;
+  profile: StabilizeProfile;
+  engineMode: StabilizeEngineMode;
+  mode: StabilizeStorageMode;
+  outputDir: string;
+  replacedOriginals: boolean;
+  total: number;
+  completed: number;
+  results: Array<{
+    inputPath: string;
+    outputPath: string;
+    fileName: string;
+    ok: boolean;
+    methodUsed: "gyroflow" | "vidstab";
+    cameraLabel: string;
+    error?: string;
+  }>;
+  error?: string;
+}
+
+export async function scanStabilizeFolderOnEngine(dirPath: string): Promise<ScannedRotateVideo[]> {
+  const res = await postJson<{ videos: ScannedRotateVideo[] }>("/stabilize/scan-folder", { dirPath });
+  return res.videos ?? [];
+}
+
+export async function inspectStabilizeBatchOnEngine(files: string[]): Promise<StabilizeInspectResponse> {
+  return postJson<StabilizeInspectResponse>("/stabilize/inspect", { files });
+}
+
+export async function startStabilizeBatchOnEngine(payload: {
+  files: string[];
+  profile: StabilizeProfile;
+  engineMode: StabilizeEngineMode;
+  mode: StabilizeStorageMode;
+  customOutputDir?: string;
+}): Promise<string> {
+  const res = await postJson<{ jobId: string }>("/stabilize/start", payload);
+  return res.jobId;
+}
+
+export async function getStabilizeBatchStatus(jobId: string): Promise<StabilizeBatchJobStatus> {
+  const res = await fetch(`${ENGINE_BASE_URL}/stabilize/status/${encodeURIComponent(jobId)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} ao consultar job de estabilização.`);
+  return (await res.json()) as StabilizeBatchJobStatus;
 }
 
 export type LutBrandCategory =

@@ -2931,7 +2931,7 @@
         </div>
         <div class="brand">
           <div style="display:flex;align-items:center;">
-            <span class="brand-title">DropCut <span id="btn-open-welcome-tour" role="button" tabindex="0" title="Ver Tour de Boas-vindas" style="font-size:10px;font-weight:600;color:#9CA3AF;cursor:pointer;">v1.3</span></span>
+            <span class="brand-title">DropCut <span id="btn-open-welcome-tour" role="button" tabindex="0" title="Ver Tour de Boas-vindas" style="font-size:10px;font-weight:600;color:#9CA3AF;cursor:pointer;">v1.4</span></span>
             <span class="brand-beta-pill">PRO</span>
           </div>
           <span class="brand-sub">@rogerhenriqueofficial</span>
@@ -3092,6 +3092,17 @@
           </svg>
         </span>
         <span class="nav-label">Rotação</span>
+      </div>
+
+      <div id="tab-btn-stabilize" class="nav-tool" role="button" tabindex="0" title="Estabilizar takes lendo XML Sony / Giroscópio e Estabilização 2-Pass">
+        <span class="nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="5" width="16" height="14" rx="2.5" fill="#172536" stroke="#38BDF8" stroke-width="1.9"/>
+            <path d="M8 12h8M12 8v8" stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="2.2" fill="#F59E0B"/>
+          </svg>
+        </span>
+        <span class="nav-label">Estabilizar</span>
       </div>
 
       <div id="tab-btn-downloads" class="nav-tool" role="button" tabindex="0" title="Download de Vídeos ou Músicas do YouTube, TikTok, Instagram">
@@ -4470,6 +4481,9 @@
                         <div id="btn-mc-cams-plus" class="preset-pill" role="button" title="Adicionar câmera (até 50)" style="min-width:26px;padding:4px 7px;margin-bottom:0;margin-right:0;border-color:rgba(245,158,11,0.45);color:#FBBF24;">+</div>
                       </div>
                     </div>
+                    <div id="btn-mc-xml-sort" class="split-tl-btn" role="button" tabindex="0" style="margin-bottom:7px;border-color:rgba(56,189,248,0.45);background-color:#131C26;color:#7DD3FC;">
+                      <span>⚡ Organizar Pasta por Câmera (XML Sony)</span>
+                    </div>
                     <div id="mc-camera-slots" class="stems-list" style="max-height:360px;overflow-y:auto;margin-bottom:0;"></div>
                   </div>
 
@@ -4518,12 +4532,22 @@
                     </div>
                   </div>
 
-                  <div id="toggle-mc-unsynced-files" class="stitch-toggle-row" role="button" tabindex="0" style="margin-bottom:9px;">
+                  <div id="toggle-mc-unsynced-files" class="stitch-toggle-row" role="button" tabindex="0" style="margin-bottom:7px;">
                     <div class="stitch-toggle-meta">
                       <span class="stitch-toggle-name">Separar não sincronizados c/ Camada &quot;NÃO SINCRONIZADO&quot;</span>
                       <span class="stitch-toggle-desc">Isola clipes sem áudio compatível no fim da timeline</span>
                     </div>
                     <div id="switch-mc-unsynced-files" class="toggle-switch on">
+                      <div class="toggle-knob"></div>
+                    </div>
+                  </div>
+
+                  <div id="toggle-mc-xml-fallback" class="stitch-toggle-row" role="button" tabindex="0" style="margin-bottom:9px;">
+                    <div class="stitch-toggle-meta">
+                      <span class="stitch-toggle-name">Apoio por Relógio / Timecode XML</span>
+                      <span class="stitch-toggle-desc">Alinha pela hora do XML caso câmera fique muda ou sem áudio</span>
+                    </div>
+                    <div id="switch-mc-xml-fallback" class="toggle-switch">
                       <div class="toggle-knob"></div>
                     </div>
                   </div>
@@ -4885,6 +4909,105 @@
             <div class="progress-label">
               <span id="rotate-progress-stage">Preparando...</span>
               <span id="rotate-progress-pct">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6B: ESTABILIZAÇÃO HÍBRIDA (SONY XML / GIROSCÓPIO + ÓPTICA 2-PASS) -->
+      <div id="tab-stabilize" class="tab-panel">
+        <div class="card">
+          <div class="card-title">
+            <span>Estabilização XML &amp; Giroscópio IA</span>
+            <span id="stab-count-badge" class="badge">0 takes</span>
+          </div>
+
+          <div style="color:#94a3b8;font-size:11px;line-height:1.45;margin-bottom:9px;">
+            Lê o arquivo <b>M01.XML + sensor rtmd</b> da câmera: usa <b>Giroscópio</b> quando disponível (FX3/A7S3/A7IV + Gyroflow) ou aplica <b>Estabilização Óptica 2-Pass</b> automaticamente em câmeras como <b>Sony A7 III / iPhone</b>.
+          </div>
+
+          <div class="split-tl-row" style="margin-bottom:8px;">
+            <div id="btn-stab-pick-files" class="split-tl-btn" role="button">
+              <span>Escolher Takes...</span>
+            </div>
+            <div id="btn-stab-pick-folder" class="split-tl-btn" role="button">
+              <span>Pasta Inteira...</span>
+            </div>
+            <div id="btn-stab-clear" class="split-tl-btn danger" role="button" style="flex:0.42;">
+              Limpar
+            </div>
+          </div>
+
+          <div id="stab-files-list" class="stems-list" style="max-height:130px;overflow-y:auto;margin-bottom:8px;"></div>
+
+          <div id="btn-stab-inspect" class="btn-secondary" role="button" tabindex="0" style="margin-bottom:8px;border-color:#333846;background-color:#232730;color:#7DD3FC;">
+            <span>Analisar XML &amp; Giroscópio dos Takes</span>
+          </div>
+
+          <div id="stab-inspect-banner" class="source-banner" style="display:none;white-space:normal;line-height:1.4;margin-bottom:8px;color:#BAE6FD;border-color:rgba(56,189,248,0.4);background-color:#131C26;"></div>
+
+          <div style="font-size:11px;color:#94a3b8;font-weight:700;margin-bottom:5px;">
+            Nível de Estabilização:
+          </div>
+          <div class="preset-pills" style="margin-bottom:8px;">
+            <div data-stabprof="handheld" class="preset-pill stab-profile-pill active" role="button">Suave (Show)</div>
+            <div data-stabprof="steady" class="preset-pill stab-profile-pill" role="button">Steadycam (Médio)</div>
+            <div data-stabprof="locked" class="preset-pill stab-profile-pill" role="button">Travado (Tripé)</div>
+          </div>
+
+          <div style="font-size:11px;color:#94a3b8;font-weight:700;margin-bottom:5px;">
+            Motor de Estabilização:
+          </div>
+          <div class="preset-pills" style="margin-bottom:8px;">
+            <div data-stabeng="auto" class="preset-pill stab-engine-pill active" role="button">Automático (XML/Gyro)</div>
+            <div data-stabeng="vidstab" class="preset-pill stab-engine-pill" role="button">Óptico 2-Pass Offline</div>
+          </div>
+
+          <div style="font-size:11px;color:#94a3b8;font-weight:700;margin-bottom:5px;">
+            Onde salvar os arquivos estabilizados?
+          </div>
+          <div class="radio-group" style="margin-bottom:8px;">
+            <div id="stab-mode-second" class="mode-btn selected" role="button">
+              <strong>Criar 2ª Pasta (Seguro)</strong>
+              Salva em DropCut_Stabilized
+            </div>
+            <div id="stab-mode-replace" class="mode-btn" role="button">
+              <strong>Mesma Pasta</strong>
+              Substitui os originais
+            </div>
+          </div>
+
+          <div id="toggle-stab-bin" class="toggle-row" role="button" tabindex="0">
+            <div class="toggle-left">
+              <span class="toggle-text">Importar para pasta (Bin) no Premiere</span>
+            </div>
+            <div id="switch-stab-bin" class="toggle-switch on">
+              <div class="toggle-knob"></div>
+            </div>
+          </div>
+
+          <div id="stab-bin-name-wrap" style="margin-bottom:8px;">
+            <input
+              id="stab-bin-name"
+              type="text"
+              class="session-select"
+              value="DropCut Estabilizado"
+              placeholder="Nome da pasta no Projeto do Premiere"
+              style="margin-bottom:0;"
+            />
+          </div>
+
+          <div id="btn-stab-start" class="btn-primary" role="button" tabindex="0">
+            <span>⚡ Estabilizar Takes Agora</span>
+          </div>
+
+          <div id="stab-progress-wrap" class="progress-wrap">
+            <div class="progress-track">
+              <div id="stab-progress-fill" class="progress-fill"></div>
+            </div>
+            <div class="progress-label">
+              <span id="stab-progress-stage">Preparando...</span>
+              <span id="stab-progress-pct">0%</span>
             </div>
           </div>
         </div>
@@ -5421,6 +5544,29 @@
       </div>
     </div>
 
+    <!-- POP-UP DE NOTIFICAÇÃO: ESTABILIZAÇÃO CONCLUÍDA -->
+    <div id="stabilize-done-modal" class="modal-backdrop">
+      <div class="modal-card success" style="border-color:rgba(16,185,129,0.45);">
+        <div class="modal-head">
+          <div class="modal-ico" style="background:rgba(16,185,129,0.12);border-color:rgba(16,185,129,0.45);">
+            <svg viewBox="0 0 24 24" width="17" height="17">
+              <path d="M9 16.2l-3.5-3.5L4 14.2 9 19l11-11-1.5-1.4L9 16.2z" fill="#10B981"/>
+            </svg>
+          </div>
+          <div class="modal-title">Estabilização Concluída!</div>
+        </div>
+        <div id="stab-done-summary" class="modal-body">
+          Todos os takes foram estabilizados com sucesso.
+        </div>
+        <div style="font-size:10px;font-weight:700;color:#6B7280;margin-bottom:4px;">PASTA ONDE FORAM SALVOS:</div>
+        <div id="stab-done-folder" class="modal-path-box">C:...</div>
+        <div id="stab-done-bin" style="font-size:11px;color:#FBBF24;margin-bottom:11px;"></div>
+        <div id="btn-stab-done-ok" class="btn-primary" role="button" style="margin-bottom:0;">
+          OK, Concluir
+        </div>
+      </div>
+    </div>
+
     <!-- POP-UP QUANDO NÃO IDENTIFICAR LOG/NORMAL PELOS METADADOS -->
     <div id="lut-manual-pick-modal" class="modal-backdrop">
       <div class="modal-card success">
@@ -5645,7 +5791,7 @@
           </div>
           <div>
             <div class="modal-title" id="beta-gate-title">Entrar no DropCut Studio</div>
-            <div style="font-size:10px;color:#6B7280;font-weight:600;">DropCut Studio v1.3 • by @rogerhenriqueofficial</div>
+            <div style="font-size:10px;color:#6B7280;font-weight:600;">DropCut Studio v1.4 • by @rogerhenriqueofficial</div>
           </div>
         </div>
 

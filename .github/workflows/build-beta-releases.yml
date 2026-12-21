@@ -14,9 +14,9 @@ on:
           - both
           - macos-only
       release_tag:
-        description: "Tag da Release no GitHub (ex: v1.3.0)"
+        description: "Tag da Release no GitHub (ex: v1.4.0)"
         required: false
-        default: "v1.3.0"
+        default: "v1.4.0"
       publish_release:
         description: "Publicar instaladores direto na GitHub Release?"
         type: boolean
@@ -94,7 +94,7 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag || 'v1.3.0' }}
+          TAG: ${{ inputs.release_tag || 'v1.4.0' }}
         run: |
           mkdir -p upload-assets
           find dist-artifacts -type f \( -name "*.dmg" -o -name "*.exe" \) -exec cp {} upload-assets/ \;

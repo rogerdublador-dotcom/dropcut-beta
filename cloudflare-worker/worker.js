@@ -18,13 +18,13 @@ const KV_ACCOUNTS_INDEX_KEY = "cfg:accounts";
 const KV_RELEASE_KEY = "cfg:release";
 
 const DEFAULT_RELEASE = {
-  version: "1.3.0",
+  version: "1.4.0",
   notes:
-    "DropCut Studio v1.3.0: Ativacao por E-mail e Senha, Trava Inteligente 1 Computador por Conta (desconecta outro PC automaticamente), Mapa de Dispositivos e Logoff dentro do Premiere.",
+    "DropCut Studio v1.4.0: Nova aba Estabilizacao XML/Giroscopio + Optico 2-Pass, LUT Sony 100% automatico por M01.XML (user9/S-Log3), Organizador Multicam por Camera XML + Timecode, Auto Edit Slow Motion S&Q e exclusao em par .MP4+.XML.",
   winUrl:
-    "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.3.0/DropCut-Setup-Win64.exe",
+    "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.4.0/DropCut-Setup-Win64.exe",
   macUrl:
-    "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.3.0/DropCut-Mac.dmg",
+    "https://github.com/rogerdublador-dotcom/dropcut-beta/releases/download/v1.4.0/DropCut-Mac.dmg",
 };
 
 const DEFAULT_KEYS = {};

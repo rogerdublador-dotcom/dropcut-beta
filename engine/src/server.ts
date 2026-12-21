@@ -92,6 +92,18 @@ import {
   type SpeedStudioJob,
   type SpeedStudioRenderOptions,
 } from "./video/speedStudio.js";
+import {
+  scanFolderAndGroupCamerasByXml,
+  trashVideoWithCompanionXml,
+} from "./video/sonyXmlMetadata.js";
+import {
+  executeStabilizeBatchJob,
+  inspectStabilizeBatch,
+  type StabilizeBatchJob,
+  type StabilizeEngineMode,
+  type StabilizeProfile,
+  type StabilizeStorageMode,
+} from "./video/stabilizer.js";
 import { renderLocalActivatePage } from "./beta/activatePage.js";
 import {
   activateBetaCode,
@@ -143,6 +155,7 @@ interface MulticamJob {
 const jobs = new Map<string, StemJob>();
 const downloadJobs = new Map<string, DownloadJob>();
 const rotateJobs = new Map<string, RotateBatchJob>();
+const stabilizeJobs = new Map<string, StabilizeBatchJob>();
 const autoEditJobs = new Map<string, AutoEditJob>();
 const multicamJobs = new Map<string, MulticamJob>();
 const speedStudioJobs = new Map<string, SpeedStudioJob>();
@@ -910,6 +923,90 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && urlPath === "/stabilize/scan-folder") {
+      const body = await readJsonBody<{ dirPath?: string }>(req);
+      if (!body.dirPath) {
+        sendJson(res, 400, { error: "dirPath is required" });
+        return;
+      }
+      const videos = await scanVideosForRotation(body.dirPath);
+      sendJson(res, 200, { videos });
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/stabilize/inspect") {
+      const body = await readJsonBody<{ files?: string[] }>(req);
+      const files = Array.isArray(body.files) ? body.files.filter(Boolean) : [];
+      if (files.length === 0) {
+        sendJson(res, 400, { error: "files array is required" });
+        return;
+      }
+      const inspection = await inspectStabilizeBatch(files);
+      sendJson(res, 200, inspection);
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/stabilize/start") {
+      const body = await readJsonBody<{
+        files?: string[];
+        profile?: StabilizeProfile;
+        engineMode?: StabilizeEngineMode;
+        mode?: StabilizeStorageMode;
+        customOutputDir?: string;
+      }>(req);
+
+      const files = Array.isArray(body.files) ? body.files.filter(Boolean) : [];
+      if (files.length === 0) {
+        sendJson(res, 400, { error: "files array is required" });
+        return;
+      }
+      const profile: StabilizeProfile =
+        body.profile === "steady" || body.profile === "locked" ? body.profile : "handheld";
+      const engineMode: StabilizeEngineMode =
+        body.engineMode === "gyroflow" || body.engineMode === "vidstab" ? body.engineMode : "auto";
+      const mode: StabilizeStorageMode =
+        body.mode === "replace-same-folder" ? "replace-same-folder" : "second-folder";
+
+      const job: StabilizeBatchJob = {
+        id: randomUUID(),
+        status: "queued",
+        progress: 0,
+        stage: "Preparando estabilização...",
+        profile,
+        engineMode,
+        mode,
+        outputDir:
+          mode === "replace-same-folder"
+            ? path.dirname(files[0])
+            : body.customOutputDir || path.join(path.dirname(files[0]), "DropCut_Stabilized"),
+        replacedOriginals: mode === "replace-same-folder",
+        total: files.length,
+        completed: 0,
+        results: [],
+        createdAt: Date.now(),
+      };
+      stabilizeJobs.set(job.id, job);
+
+      void executeStabilizeBatchJob(
+        job,
+        files,
+        mode === "second-folder" ? body.customOutputDir : undefined
+      );
+      sendJson(res, 202, { jobId: job.id });
+      return;
+    }
+
+    if (req.method === "GET" && urlPath.startsWith("/stabilize/status/")) {
+      const jobId = urlPath.slice("/stabilize/status/".length);
+      const job = stabilizeJobs.get(jobId);
+      if (!job) {
+        sendJson(res, 404, { error: "Stabilize job not found" });
+        return;
+      }
+      sendJson(res, 200, job);
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/auto-edit/start") {
       const body = await readJsonBody<{
         clips?: AutoEditClipInput[];
@@ -972,37 +1069,22 @@ const server = http.createServer(async (req, res) => {
         new Set((body.paths || []).map((p) => String(p || "").trim()).filter(Boolean))
       );
       let removedCount = 0;
-      const moveOneToTrash = (filePath: string): Promise<boolean> =>
-        new Promise((resolve) => {
-          if (process.platform === "win32") {
-            const escaped = filePath.replace(/'/g, "''");
-            const psCmd = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('${escaped}', 'OnlyErrorDialogs', 'SendToRecycleBin')`;
-            execFile("powershell.exe", ["-NoProfile", "-Command", psCmd], { windowsHide: true }, (err) =>
-              resolve(!err)
-            );
-          } else if (process.platform === "darwin") {
-            const escaped = filePath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-            execFile(
-              "osascript",
-              ["-e", `tell application "Finder" to delete POSIX file "${escaped}"`],
-              (err) => resolve(!err)
-            );
-          } else {
-            rm(filePath, { force: true }).then(() => resolve(true)).catch(() => resolve(false));
-          }
-        });
+      let xmlRemovedCount = 0;
 
       for (const filePath of uniquePaths) {
         if (!/\.(mp4|mov|m4v|mts|m2ts|avi|mkv|mxf|webm)$/i.test(filePath)) continue;
         try {
           await access(filePath);
-          const ok = await moveOneToTrash(filePath);
-          if (ok) removedCount += 1;
+          const resTrash = await trashVideoWithCompanionXml(filePath, false);
+          if (resTrash.videoRemoved) {
+            removedCount += 1;
+            xmlRemovedCount += resTrash.xmlRemovedCount;
+          }
         } catch {
           // file already moved/missing
         }
       }
-      sendJson(res, 200, { ok: true, removedCount });
+      sendJson(res, 200, { ok: true, removedCount, xmlRemovedCount });
       return;
     }
 
@@ -1178,11 +1260,23 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && urlPath === "/multicam/scan-xml-cameras") {
+      const body = await readJsonBody<{ dirPath?: string }>(req);
+      if (!body.dirPath) {
+        sendJson(res, 400, { error: "Informe dirPath da pasta com os arquivos." });
+        return;
+      }
+      const grouped = await scanFolderAndGroupCamerasByXml(body.dirPath);
+      sendJson(res, 200, { ok: true, ...grouped });
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/multicam/start") {
       const body = await readJsonBody<{
         referenceTrackIndex?: number;
         clips?: MulticamClipInput[];
         sequentialReferenceFromDisk?: boolean;
+        useXmlTimeFallback?: boolean;
       }>(req);
       const clips = body.clips ?? [];
       if (clips.length < 2) {
@@ -1209,6 +1303,7 @@ const server = http.createServer(async (req, res) => {
         referenceTrackIndex: Number(body.referenceTrackIndex ?? 0),
         clips,
         sequentialReferenceFromDisk: Boolean(body.sequentialReferenceFromDisk),
+        useXmlTimeFallback: Boolean(body.useXmlTimeFallback),
         signal: job.abortController.signal,
         onProgress: (info) => {
           if (job.status === "cancelled") return;

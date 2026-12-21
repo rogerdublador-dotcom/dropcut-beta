@@ -423,7 +423,7 @@ public class DropCutStudioWindow : Window {
 
   public DropCutStudioWindow(bool installerMode) {
     this.isInstallerMode = installerMode;
-    this.Title = "DropCut Studio v1.3 by @rogerhenriqueofficial";
+    this.Title = "DropCut Studio v1.4 by @rogerhenriqueofficial";
     this.Width = 960;
     this.Height = 650;
     this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -470,7 +470,7 @@ public class DropCutStudioWindow : Window {
       leftHdr.Children.Add(new Image { Source = icoBmp, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) });
     }
     leftHdr.Children.Add(new TextBlock {
-      Text = "DropCut_Studio_v1.3_Setup",
+      Text = "DropCut_Studio_v1.4_Setup",
       FontSize = 12.5,
       FontWeight = FontWeights.SemiBold,
       Foreground = DropCutApi.Brush("#9CA3AF"),
@@ -760,7 +760,7 @@ public class DropCutStudioWindow : Window {
     }
     var brandStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
     brandStack.Children.Add(new TextBlock {
-      Text = "DropCut Studio v1.3",
+      Text = "DropCut Studio v1.4",
       FontSize = 19,
       FontWeight = FontWeights.ExtraBold,
       Foreground = DropCutApi.Brush("#F3F4F6")
@@ -1367,8 +1367,8 @@ public class DropCutStudioWindow : Window {
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutBeta", false); } catch {}
         using (var uk = Registry.CurrentUser.CreateSubKey(@"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DropCutStudio")) {
           if (uk != null) {
-            uk.SetValue("DisplayName", "DropCut Studio v1.3 by @rogerhenriqueofficial");
-            uk.SetValue("DisplayVersion", "1.3.0");
+            uk.SetValue("DisplayName", "DropCut Studio v1.4 by @rogerhenriqueofficial");
+            uk.SetValue("DisplayVersion", "1.4.0");
             uk.SetValue("Publisher", "@rogerhenriqueofficial");
             uk.SetValue("DisplayIcon", loginExe + ",0");
             uk.SetValue("UninstallString", "\\"" + loginExe + "\\" --uninstall");
@@ -1779,7 +1779,7 @@ public class DropCutStudioWindow : Window {
         modalTitle.Foreground = DropCutApi.Brush("#34D399");
         modalTitle.Text = "✅ Plugin instalado com sucesso!";
         modalBody.Text =
-          "O DropCut Studio v1.3 foi instalado no Adobe Premiere Pro e sua conta já está logada automaticamente!\\n\\n" +
+          "O DropCut Studio v1.4 foi instalado no Adobe Premiere Pro e sua conta já está logada automaticamente!\\n\\n" +
           "Para usar: feche esta janela e abra no Premiere em Janela > Extensões > DropCut.";
         btnModalOpenPremiere.Visibility = Visibility.Visible;
         modalOverlay.Visibility = Visibility.Visible;
@@ -1979,8 +1979,8 @@ class DropCutInstallerProgram {
         DropCutStudioWindow.InstallPayloadCore(delegate {});
         if (!quiet) {
           System.Windows.MessageBox.Show(
-            "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua conta e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
-            "DropCut Studio v1.3 — Atualização Concluída",
+            "DropCut Studio v1.4 atualizado com sucesso (sem precisar desinstalar)!\\n\\nSua conta e pastas foram preservadas. Feche/reabra o painel DropCut no Adobe Premiere Pro para usar a nova versão.",
+            "DropCut Studio v1.4 — Atualização Concluída",
             System.Windows.MessageBoxButton.OK,
             System.Windows.MessageBoxImage.Information
           );
@@ -1989,7 +1989,7 @@ class DropCutInstallerProgram {
         if (!quiet) {
           System.Windows.MessageBox.Show(
             "Erro ao aplicar atualização automática: " + ex.Message + "\\n\\nFeche o Premiere e execute o instalador normalmente.",
-            "DropCut Studio v1.3 — Atualização",
+            "DropCut Studio v1.4 — Atualização",
             System.Windows.MessageBoxButton.OK,
             System.Windows.MessageBoxImage.Warning
           );

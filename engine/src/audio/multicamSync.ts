@@ -1,4 +1,5 @@
 import os from "node:os";
+import { readSonyXmlMetadata } from "../video/sonyXmlMetadata.js";
 import { extractMonoPcmFloat32 } from "./ffmpeg.js";
 
 export interface MulticamClipInput {
@@ -507,6 +508,7 @@ export async function syncMulticamClips(opts: {
   referenceTrackIndex: number;
   clips: MulticamClipInput[];
   sequentialReferenceFromDisk?: boolean;
+  useXmlTimeFallback?: boolean;
   signal?: AbortSignal;
   onProgress?: (info: MulticamProgressInfo) => void;
 }): Promise<MulticamSyncResult> {
@@ -896,6 +898,38 @@ export async function syncMulticamClips(opts: {
       for (const idx of unmatchedIndices) {
         alignedClipIds.push(pending[idx].clip.id);
       }
+    }
+  }
+
+  // Pass 3: Optional Sony XML CreationDate / Timecode metadata fallback & diagnostics for unmatched clips
+  const stillUnmatched = pending
+    .map((p, idx) => ({ p, idx }))
+    .filter((x) => !x.p.matched);
+  if (stillUnmatched.length > 0) {
+    const refXml = refClips[0]?.mediaPath ? await readSonyXmlMetadata(refClips[0].mediaPath).catch(() => null) : null;
+    for (const item of stillUnmatched) {
+      const clipXml = item.p.clip.mediaPath ? await readSonyXmlMetadata(item.p.clip.mediaPath).catch(() => null) : null;
+      if (!clipXml) continue;
+
+      if (opts.useXmlTimeFallback && refXml && refXml.creationMs > 0 && clipXml.creationMs > 0) {
+        const refOffsetSec = (clipXml.creationMs - refXml.creationMs) / 1000;
+        if (Math.abs(refOffsetSec) <= 12 * 3600) {
+          const desiredStart = refClips[0].sequenceStartSeconds + refOffsetSec - item.p.clip.inSeconds;
+          pending[item.idx] = {
+            clip: item.p.clip,
+            desiredStart,
+            confidence: 65,
+            matched: true,
+            note: `Sincronizado via XML Relógio (${clipXml.tcStartText || clipXml.modelName})`,
+          };
+          continue;
+        }
+      }
+
+      pending[item.idx] = {
+        ...item.p,
+        note: `${item.p.note} • XML: ${clipXml.modelName || "Sony"}${clipXml.tcStartText ? ` TC ${clipXml.tcStartText}` : ""}`,
+      };
     }
   }
 

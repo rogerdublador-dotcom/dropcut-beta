@@ -15,6 +15,7 @@ import {
   runFfmpegStreamRotate,
   type RotateAngle,
 } from "./batchRotate.js";
+import { readSonyXmlMetadata } from "./sonyXmlMetadata.js";
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1348,6 +1349,7 @@ export async function executeAutoEditJob(
         editMode
       );
       job.filteredBadSeconds = Number((job.filteredBadSeconds + analyzed.badSecondsFiltered).toFixed(1));
+      const sonyXml = await readSonyXmlMetadata(clip.mediaPath).catch(() => null);
       if (analyzed.fullyDiscarded) {
         job.discardedTakesCount += 1;
         // Keep one fallback segment just in case EVERY take in the batch is rejected
@@ -1371,8 +1373,12 @@ export async function executeAutoEditJob(
           });
         }
       } else {
-        if (confNote) {
-          for (const p of analyzed.segments) p.reason += confNote;
+        for (const p of analyzed.segments) {
+          if (confNote) p.reason += confNote;
+          if (sonyXml?.isSlowMotion) {
+            p.energyScore = Math.min(1, Number((p.energyScore + 0.08).toFixed(3)));
+            p.reason += ` • Slow Motion (${Math.round(sonyXml.captureFps)}fps XML)`;
+          }
         }
         evaluatedSegments.push(...analyzed.segments);
       }

@@ -71,8 +71,10 @@ import {
   getOverlayThumbUrl,
   getRotateBatchStatus,
   getRotateThumbUrl,
+  getStabilizeBatchStatus,
   getStemsJobStatus,
   inspectDownloadUrlOnEngine,
+  inspectStabilizeBatchOnEngine,
   listDownloadsOnEngine,
   listLutsOnEngine,
   listOverlaysOnEngine,
@@ -92,9 +94,12 @@ import {
   resetPasswordOnEngine,
   saveLibraryPrefsOnEngine,
   scanRotateFolderOnEngine,
+  scanStabilizeFolderOnEngine,
+  scanXmlCamerasOnEngine,
   startDownloadOnEngine,
   startMulticamJobOnEngine,
   startRotateBatchOnEngine,
+  startStabilizeBatchOnEngine,
   startStemsJob,
   submitBetaFeedbackOnEngine,
   uninstallDropCutOnEngine,
@@ -114,6 +119,10 @@ import {
   type RotateStorageMode,
   type ScannedRotateVideo,
   type SfxItem,
+  type StabilizeEngineMode,
+  type StabilizeInspectItem,
+  type StabilizeProfile,
+  type StabilizeStorageMode,
   type StemMode,
   type StemOutput,
 } from "./src/services/engineClient";
@@ -234,6 +243,7 @@ let mcUseAudioAsMaster = true;
 let mcDestination: "new-sequence" | "active-timeline" = "new-sequence";
 let mcSeparateTracks = true;
 let mcIsolateUnsyncedLayer = true;
+let mcUseXmlFallback = false;
 let mcSyncActiveJobId: string | null = null;
 let mcSyncAbortFlag = false;
 let mcSyncAnimFrameId: number | null = null;
@@ -698,6 +708,168 @@ let rotateImportToBin = true;
 let rotateInspections = new Map<string, RotateInspectItem>();
 let rotatePreviewTargetPath: string | null = null;
 
+// Hybrid XML / Gyroscope / 2-Pass Stabilization state
+let stabQueuedFiles: ScannedRotateVideo[] = [];
+let stabInspections = new Map<string, StabilizeInspectItem>();
+let stabProfile: StabilizeProfile = "handheld";
+let stabEngineMode: StabilizeEngineMode = "auto";
+let stabStorageMode: StabilizeStorageMode = "second-folder";
+let stabImportToBin = true;
+
+function setStabProgress(visible: boolean, pct = 0, stage = ""): void {
+  const wrap = $("stab-progress-wrap");
+  const fill = $("stab-progress-fill");
+  const stageEl = $("stab-progress-stage");
+  const pctEl = $("stab-progress-pct");
+  wrap.classList.toggle("visible", visible);
+  fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  stageEl.textContent = stage;
+  pctEl.textContent = `${Math.round(pct)}%`;
+  setGlobalLoader(visible, stage || "Estabilizando takes...", pct);
+}
+
+function renderStabFilesUi(): void {
+  $("stab-count-badge").textContent = `${stabQueuedFiles.length} take${stabQueuedFiles.length === 1 ? "" : "s"}`;
+  const listEl = $("stab-files-list");
+  if (stabQueuedFiles.length === 0) {
+    $("stab-inspect-banner").style.display = "none";
+    listEl.innerHTML = `
+      <div class="empty-box" style="padding:12px 8px;">
+        Nenhum take adicionado ainda. Selecione os arquivos da câmera ou a pasta com MP4 + XML.
+      </div>
+    `;
+    return;
+  }
+
+  const shown = stabQueuedFiles.slice(0, 60);
+  listEl.innerHTML = shown
+    .map((f, idx) => {
+      const insp = stabInspections.get(f.filePath);
+      const badge = insp
+        ? `<span style="color:${insp.hasGyroTelemetry ? "#34D399" : "#7DD3FC"};font-weight:700;">${escapeHtml(insp.statusBadge)}</span> • `
+        : "";
+      return `
+      <div class="stem-card checked" style="padding:6px 9px;">
+        <div class="stem-info" style="flex:1;min-width:0;margin-right:6px;">
+          <span class="stem-title" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(f.fileName)}</span>
+          <span class="stem-file">${badge}${formatFileSizeMb(f.sizeBytes)} • ${escapeHtml(f.filePath)}</span>
+        </div>
+        <div class="tl-mini-btn stab-remove-item" data-stabidx="${idx}" role="button" style="border-color:#881337;background-color:#231018;color:#fda4af;">
+          ✕
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+
+  if (stabQueuedFiles.length > 60) {
+    const more = document.createElement("div");
+    more.style.cssText = "font-size:10.5px;color:#94a3b8;text-align:center;padding:4px 0;";
+    more.textContent = `+ ${stabQueuedFiles.length - 60} outro(s) take(s) na fila...`;
+    listEl.appendChild(more);
+  }
+
+  listEl.querySelectorAll(".stab-remove-item").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.getAttribute("data-stabidx") || "-1");
+      if (idx >= 0 && idx < stabQueuedFiles.length) {
+        stabQueuedFiles.splice(idx, 1);
+        renderStabFilesUi();
+      }
+    });
+  });
+}
+
+async function runStabInspect(): Promise<void> {
+  if (isBusy) return;
+  if (stabQueuedFiles.length === 0) {
+    logMsg("Adicione pelo menos 1 vídeo para analisar XML e giroscópio.", "err");
+    return;
+  }
+  try {
+    setBtnDisabled("btn-stab-inspect", true);
+    const online = await refreshEngineStatus();
+    if (!online) throw new Error("Motor local offline.");
+    logMsg(`Lendo XML e sensor rtmd de ${stabQueuedFiles.length} take(s)...`, "info");
+    const res = await inspectStabilizeBatchOnEngine(stabQueuedFiles.map((f) => f.filePath));
+    stabInspections.clear();
+    for (const item of res.items) {
+      stabInspections.set(item.filePath, item);
+    }
+    const banner = $("stab-inspect-banner");
+    banner.style.display = "block";
+    banner.textContent = res.summary;
+    renderStabFilesUi();
+    logMsg(res.summary, "ok");
+  } catch (err) {
+    logMsg(err instanceof Error ? err.message : String(err), "err");
+  } finally {
+    setBtnDisabled("btn-stab-inspect", false);
+  }
+}
+
+async function runStabBatchProcess(): Promise<void> {
+  if (isBusy) return;
+  if (stabQueuedFiles.length === 0) {
+    logMsg("Adicione pelo menos 1 vídeo/take para estabilizar.", "err");
+    return;
+  }
+  try {
+    isBusy = true;
+    setBtnDisabled("btn-stab-start", true);
+    const online = await refreshEngineStatus();
+    if (!online) throw new Error("Motor local offline.");
+
+    setStabProgress(true, 3, "Iniciando estabilização XML / Óptica...");
+    const jobId = await startStabilizeBatchOnEngine({
+      files: stabQueuedFiles.map((f) => f.filePath),
+      profile: stabProfile,
+      engineMode: stabEngineMode,
+      mode: stabStorageMode,
+    });
+
+    let job = await getStabilizeBatchStatus(jobId);
+    while (job.status === "queued" || job.status === "processing") {
+      setStabProgress(true, job.progress, job.stage);
+      await new Promise((r) => setTimeout(r, 450));
+      job = await getStabilizeBatchStatus(jobId);
+    }
+    setStabProgress(true, job.progress, job.stage);
+    if (job.status === "error") {
+      throw new Error(job.error || "Falha ao estabilizar takes.");
+    }
+
+    const okResults = job.results.filter((r) => r.ok);
+    const okPaths = okResults.map((r) => r.outputPath);
+    const gyroCount = okResults.filter((r) => r.methodUsed === "gyroflow").length;
+    let binStatusMsg = "Importação no Premiere desativada.";
+    if (stabImportToBin && okPaths.length > 0) {
+      const binName = ($("stab-bin-name") as HTMLInputElement).value.trim() || "DropCut Estabilizado";
+      try {
+        const importedCount = await importFilesIntoActiveProjectBin(okPaths, binName);
+        binStatusMsg = `${importedCount} take(s) importado(s) no Bin "${binName}" no Premiere.`;
+      } catch (binErr) {
+        binStatusMsg = `Salvo na pasta, mas o Premiere não importou: ${
+          binErr instanceof Error ? binErr.message : String(binErr)
+        }`;
+      }
+    }
+
+    $("stab-done-summary").innerHTML =
+      `<b>${okPaths.length} take(s)</b> estabilizado(s) com sucesso (${gyroCount > 0 ? `${gyroCount} via Giroscópio + ` : ""}${okPaths.length - gyroCount} via Óptico 2-Pass).`;
+    $("stab-done-folder").textContent = job.outputDir;
+    $("stab-done-bin").textContent = binStatusMsg;
+    $("stabilize-done-modal").classList.add("open");
+    logMsg(`Estabilização concluída: ${okPaths.length} take(s) em ${job.outputDir}`, "ok");
+  } catch (err) {
+    logMsg(err instanceof Error ? err.message : String(err), "err");
+  } finally {
+    setBtnDisabled("btn-stab-start", false);
+    isBusy = false;
+  }
+}
+
 // LUTs & Rec.709 state
 let lutItems: LutItem[] = [];
 let lutCustomFolders: string[] = [];
@@ -812,6 +984,7 @@ const TAB_GROUP_MAP: Record<string, { grpId: string; subId: string }> = {
   "tab-btn-autoedit": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
   "tab-btn-speedstudio": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
   "tab-btn-rotate": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
+  "tab-btn-stabilize": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
   "tab-btn-multicam": { grpId: "nav-grp-edit", subId: "nav-sub-edit" },
   "tab-btn-stems": { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
   "tab-btn-bpm": { grpId: "nav-grp-audio", subId: "nav-sub-audio" },
@@ -862,6 +1035,7 @@ function switchTab(targetBtnId: string): void {
     { btnId: "tab-btn-luts", panelId: "tab-luts" },
     { btnId: "tab-btn-multicam", panelId: "tab-multicam" },
     { btnId: "tab-btn-rotate", panelId: "tab-rotate" },
+    { btnId: "tab-btn-stabilize", panelId: "tab-stabilize" },
     { btnId: "tab-btn-downloads", panelId: "tab-downloads" },
     { btnId: "tab-btn-speedstudio", panelId: "tab-speedstudio" },
   ];
@@ -4388,6 +4562,7 @@ async function runCancellableMulticamJob(opts: {
     referenceTrackIndex: opts.referenceTrackIndex,
     clips: opts.clips,
     sequentialReferenceFromDisk: opts.sequentialReferenceFromDisk,
+    useXmlTimeFallback: mcUseXmlFallback,
   });
   mcSyncActiveJobId = started.jobId;
 
@@ -4866,6 +5041,7 @@ function setupTabs(): void {
     "tab-btn-luts",
     "tab-btn-multicam",
     "tab-btn-rotate",
+    "tab-btn-stabilize",
     "tab-btn-downloads",
     "tab-btn-speedstudio",
   ];
@@ -5961,6 +6137,33 @@ function setupControls(): void {
     setMcCameraCount(Number(mcCountInput.value || "3"));
   });
 
+  $("btn-mc-xml-sort").addEventListener("click", async () => {
+    try {
+      const folder = await uxp.storage.localFileSystem.getFolder();
+      if (!folder?.nativePath) return;
+      const online = await refreshEngineStatus();
+      if (!online) throw new Error("Motor local offline.");
+      setGlobalLoader(true, "Lendo arquivos M01.XML para separar câmeras...", 50);
+      const res = await scanXmlCamerasOnEngine(folder.nativePath);
+      setGlobalLoader(false);
+      if (res.cameras.length === 0) {
+        logMsg("Nenhum vídeo encontrado nesta pasta.", "err");
+        return;
+      }
+      const nextCount = Math.max(2, Math.min(MAX_MC_CAMERAS, res.cameras.length));
+      for (let i = 0; i < mcCameraFiles.length; i++) mcCameraFiles[i] = [];
+      for (let i = 0; i < Math.min(MAX_MC_CAMERAS, res.cameras.length); i++) {
+        mcCameraFiles[i] = res.cameras[i].files;
+      }
+      setMcCameraCount(nextCount);
+      const summary = res.cameras.map((c, idx) => `Câm ${idx + 1}: ${c.label} (${c.count})`).join(" | ");
+      logMsg(`XML Sony organizou ${res.totalVideos} vídeos em ${res.cameras.length} câmera(s)! ${summary}`, "ok");
+    } catch (err) {
+      setGlobalLoader(false);
+      logMsg(err instanceof Error ? err.message : String(err), "err");
+    }
+  });
+
   $("btn-mc-pick-audios").addEventListener("click", async () => {
     try {
       const picked = await uxp.storage.localFileSystem.getFileForOpening({
@@ -6014,6 +6217,10 @@ function setupControls(): void {
 
   bindToggle("toggle-mc-unsynced-files", "switch-mc-unsynced-files", mcIsolateUnsyncedLayer, syncUnsyncedSwitches);
   bindToggle("toggle-mc-unsynced-tl", "switch-mc-unsynced-tl", mcIsolateUnsyncedLayer, syncUnsyncedSwitches);
+
+  bindToggle("toggle-mc-xml-fallback", "switch-mc-xml-fallback", mcUseXmlFallback, (v) => {
+    mcUseXmlFallback = v;
+  });
 
   $("btn-mc-sync-cancel").addEventListener("click", async () => {
     mcSyncAbortFlag = true;
@@ -6650,6 +6857,104 @@ function setupControls(): void {
 
   $("btn-rot-done-ok").addEventListener("click", () => {
     $("rotate-done-modal").classList.remove("open");
+  });
+
+  // Tab 6B: Hybrid XML / Gyroscope / 2-Pass Stabilization
+  $("btn-stab-pick-files").addEventListener("click", async () => {
+    try {
+      const picked = await uxp.storage.localFileSystem.getFileForOpening({
+        allowMultiple: true,
+        types: ["mp4", "mov", "m4v", "mts", "m2ts", "mkv", "avi", "mxf"],
+      });
+      const paths = extractPickedPaths(picked);
+      if (paths.length === 0) return;
+      const existing = new Set(stabQueuedFiles.map((f) => f.filePath.toLowerCase()));
+      let added = 0;
+      for (const p of paths) {
+        if (!existing.has(p.toLowerCase())) {
+          const name = p.split(/[\\/]/).pop() || p;
+          stabQueuedFiles.push({ filePath: p, fileName: name, sizeBytes: 0 });
+          existing.add(p.toLowerCase());
+          added += 1;
+        }
+      }
+      renderStabFilesUi();
+      logMsg(`${added} take(s) adicionado(s) para estabilização.`, "ok");
+    } catch (err) {
+      logMsg(err instanceof Error ? err.message : String(err), "err");
+    }
+  });
+
+  $("btn-stab-pick-folder").addEventListener("click", async () => {
+    try {
+      const folder = await uxp.storage.localFileSystem.getFolder();
+      if (!folder?.nativePath) return;
+      const online = await refreshEngineStatus();
+      if (!online) throw new Error("Motor local offline.");
+      const videos = await scanStabilizeFolderOnEngine(folder.nativePath);
+      const existing = new Set(stabQueuedFiles.map((f) => f.filePath.toLowerCase()));
+      let added = 0;
+      for (const v of videos) {
+        if (!existing.has(v.filePath.toLowerCase())) {
+          stabQueuedFiles.push(v);
+          existing.add(v.filePath.toLowerCase());
+          added += 1;
+        }
+      }
+      renderStabFilesUi();
+      logMsg(`${added} take(s) carregado(s) da pasta ${folder.nativePath}`, added > 0 ? "ok" : "info");
+    } catch (err) {
+      logMsg(err instanceof Error ? err.message : String(err), "err");
+    }
+  });
+
+  $("btn-stab-clear").addEventListener("click", () => {
+    stabQueuedFiles = [];
+    stabInspections.clear();
+    setStabProgress(false, 0, "");
+    renderStabFilesUi();
+  });
+
+  $("btn-stab-inspect").addEventListener("click", () => void runStabInspect());
+
+  document.querySelectorAll(".stab-profile-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const p = pill.getAttribute("data-stabprof");
+      stabProfile = p === "steady" || p === "locked" ? p : "handheld";
+      document.querySelectorAll(".stab-profile-pill").forEach((x) => x.classList.remove("active"));
+      pill.classList.add("active");
+    });
+  });
+
+  document.querySelectorAll(".stab-engine-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const m = pill.getAttribute("data-stabeng");
+      stabEngineMode = m === "vidstab" ? "vidstab" : "auto";
+      document.querySelectorAll(".stab-engine-pill").forEach((x) => x.classList.remove("active"));
+      pill.classList.add("active");
+    });
+  });
+
+  $("stab-mode-second").addEventListener("click", () => {
+    stabStorageMode = "second-folder";
+    $("stab-mode-second").classList.add("selected");
+    $("stab-mode-replace").classList.remove("selected");
+  });
+
+  $("stab-mode-replace").addEventListener("click", () => {
+    stabStorageMode = "replace-same-folder";
+    $("stab-mode-replace").classList.add("selected");
+    $("stab-mode-second").classList.remove("selected");
+  });
+
+  bindToggle("toggle-stab-bin", "switch-stab-bin", stabImportToBin, (v) => {
+    stabImportToBin = v;
+    $("stab-bin-name-wrap").style.display = v ? "block" : "none";
+  });
+
+  $("btn-stab-start").addEventListener("click", () => void runStabBatchProcess());
+  $("btn-stab-done-ok").addEventListener("click", () => {
+    $("stabilize-done-modal").classList.remove("open");
   });
 
   // Tab 7: Rec.709 Camera LUTs & Custom .cube Loader
@@ -8075,6 +8380,7 @@ window.addEventListener("load", () => {
   renderTracksSection();
   renderMulticamFilesUi();
   renderRotateFilesUi();
+  renderStabFilesUi();
   void refreshEngineStatus();
   void refreshBetaGate();
   void refreshPremiereContext();
@@ -8123,5 +8429,5 @@ window.addEventListener("load", () => {
     }
   }, 110);
 
-  logMsg("DropCut Studio v1.3 pronto para edição.", "ok");
+  logMsg("DropCut Studio v1.4 pronto para edição.", "ok");
 });

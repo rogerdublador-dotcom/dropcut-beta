@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getFfmpegBinary } from "../audio/ffmpeg.js";
+import { readSonyXmlMetadata } from "./sonyXmlMetadata.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.resolve(__dirname, "..", "..");
@@ -785,39 +786,17 @@ export async function getLutPreviewThumbJpeg(params: {
   return jpeg;
 }
 
-async function tryReadSonyXmlGamma(mediaPath: string): Promise<string | null> {
-  try {
-    const parsed = path.parse(mediaPath);
-    const candidates = [
-      path.join(parsed.dir, `${parsed.name}M01.XML`),
-      path.join(parsed.dir, `${parsed.name}M01.xml`),
-      path.join(parsed.dir, `${parsed.name}.XML`),
-    ];
-    for (const xmlPath of candidates) {
-      try {
-        const xml = await readFile(xmlPath, "utf-8");
-        const m = xml.match(/<CaptureGammaEquation[^>]*>([^<]+)<\/CaptureGammaEquation>/i);
-        if (m?.[1]) return m[1].trim().toLowerCase();
-      } catch {
-        // Not present
-      }
-    }
-  } catch {
-    // Ignore
-  }
-  return null;
-}
-
 /**
- * Inspects container/stream metadata, optional Sony XML sidecars, and pixel contrast/saturation
- * to determine whether a clip was recorded in Log (Sony/Apple/HLG/etc.) or Normal Rec.709.
+ * Inspects container/stream metadata, optional Sony XML sidecars (including ILCE-7M3/FX3 Item attributes),
+ * and pixel contrast/saturation to detect Log vs Normal Rec.709 cleanly.
  */
 export async function detectClipColorProfile(
   mediaPath: string,
   timeSeconds = 0.5
 ): Promise<LutDetectResult> {
   await access(mediaPath);
-  const sonyXmlGamma = await tryReadSonyXmlGamma(mediaPath);
+  const sonyXml = await readSonyXmlMetadata(mediaPath);
+  const sonyXmlGamma = sonyXml?.captureGammaEquation?.toLowerCase() || null;
 
   const ffmpeg = getFfmpegBinary();
   const safeSeek = Math.max(0, timeSeconds);
@@ -890,36 +869,57 @@ export async function detectClipColorProfile(
   const contrastSpan = pMax - pMin;
   const looksVisuallyLog = count > 0 && pMin >= 18 && pMax <= 232 && contrastSpan < 165 && avgSat < 0.22;
 
-  // 1. Sony XML sidecar explicit detection
+  // 1. Sony XML sidecar explicit detection (supports both CaptureGammaEquation value="user9" & tag body)
   if (sonyXmlGamma) {
-    if (sonyXmlGamma.includes("slog3")) {
+    const camTag = sonyXml?.cameraLabel ? `${sonyXml.cameraLabel} • ` : "";
+    if (sonyXmlGamma.includes("slog3") || sonyXmlGamma.includes("s-log3") || sonyXmlGamma === "user9") {
       return {
         status: "detected",
         isLog: true,
-        profileLabel: "Sony S-Log3 (XML da câmera)",
+        profileLabel: `Sony S-Log3 (${sonyXml?.modelName || "XML da câmera"})`,
         recommendedCategory: "Sony",
         recommendedLutId: "sony_slog3_rec709",
-        details: `Metadado Sony encontrado (${sonyXmlGamma}). Recomendado: Sony S-Log3 → Rec.709.`,
+        details: `${camTag}Metadado XML encontrado (${sonyXmlGamma}). Recomendado: Sony S-Log3 → Rec.709.`,
       };
     }
-    if (sonyXmlGamma.includes("slog2")) {
+    if (sonyXmlGamma.includes("slog2") || sonyXmlGamma.includes("s-log2") || sonyXmlGamma === "user7") {
       return {
         status: "detected",
         isLog: true,
-        profileLabel: "Sony S-Log2 (XML da câmera)",
+        profileLabel: `Sony S-Log2 (${sonyXml?.modelName || "XML da câmera"})`,
         recommendedCategory: "Sony",
         recommendedLutId: "sony_slog2_rec709",
-        details: `Metadado Sony encontrado (${sonyXmlGamma}). Recomendado: Sony S-Log2 → Rec.709.`,
+        details: `${camTag}Metadado XML encontrado (${sonyXmlGamma}). Recomendado: Sony S-Log2 → Rec.709.`,
       };
     }
-    if (sonyXmlGamma.includes("hlg")) {
+    if (sonyXmlGamma.includes("hlg") || sonyXmlGamma.includes("bt2100")) {
       return {
         status: "detected",
         isLog: true,
-        profileLabel: "Sony HLG (XML da câmera)",
+        profileLabel: `Sony HLG (${sonyXml?.modelName || "XML da câmera"})`,
         recommendedCategory: "Sony",
         recommendedLutId: "sony_hlg3_rec709",
-        details: `Metadado Sony HLG encontrado (${sonyXmlGamma}). Recomendado: Sony HLG3 → Rec.709.`,
+        details: `${camTag}Metadado XML HLG encontrado (${sonyXmlGamma}). Recomendado: Sony HLG3 → Rec.709.`,
+      };
+    }
+    if (sonyXmlGamma.includes("cine") || sonyXmlGamma === "user8" || sonyXmlGamma === "user6") {
+      return {
+        status: "detected",
+        isLog: true,
+        profileLabel: `Sony Cine / Log (${sonyXml?.modelName || "XML da câmera"})`,
+        recommendedCategory: "Sony",
+        recommendedLutId: "sony_slog2_rec709",
+        details: `${camTag}Picture Profile Cine detectado no XML (${sonyXmlGamma}).`,
+      };
+    }
+    if (sonyXmlGamma.includes("rec709") || sonyXmlGamma.includes("itu709") || sonyXmlGamma.includes("standard")) {
+      return {
+        status: "detected",
+        isLog: false,
+        profileLabel: `Normal Rec.709 (${sonyXml?.modelName || "XML Sony"})`,
+        recommendedCategory: "Normal / Sem Log",
+        recommendedLutId: "normal_rec709_clean",
+        details: `${camTag}XML indica perfil padrão Rec.709 (sem Log).`,
       };
     }
   }

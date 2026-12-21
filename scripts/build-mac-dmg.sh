@@ -62,7 +62,7 @@ chmod +x "$APP_DIR/Contents/Resources/payload/engine/assets/bin/yt-dlp"
 
 cp "$RELEASES_DIR/DropCut-Premiere.ccx" "$APP_DIR/Contents/Resources/payload/DropCut-Premiere.ccx"
 
-echo "[4/5] Montando Install DropCut Studio.app (v1.3 • @rogerhenriqueofficial)..."
+echo "[4/5] Montando Install DropCut Studio.app (v1.4 • @rogerhenriqueofficial)..."
 mkdir -p "$APP_DIR/Contents/Resources"
 ICON_PNG="$ROOT/scripts/assets/dropcut-icon-256.png"
 if [ -f "$ICON_PNG" ] && command -v iconutil >/dev/null 2>&1; then
@@ -96,7 +96,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.3.0</string>
+  <string>1.4.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>LSMinimumSystemVersion</key>
@@ -156,9 +156,9 @@ RES_DIR="$RES_APP_DIR/payload"
 DEST="$HOME/Library/Application Support/DropCut"
 LAUNCH_PLIST="$HOME/Library/LaunchAgents/com.dropcut.engine.plist"
 
-trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Studio v1.3 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Studio v1.3 — Erro\"" || true' ERR
+trap 'ERR_LINE=$?; osascript -e "display dialog \"Erro durante a instalacao do DropCut Studio v1.4 (codigo $ERR_LINE). Tente novamente ou contate @rogerhenriqueofficial.\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"DropCut Studio v1.4 — Erro\"" || true' ERR
 
-osascript -e 'display notification "Preparando DropCut Studio v1.3 e abrindo tela de login..." with title "DropCut Studio v1.3 by @rogerhenriqueofficial"' || true
+osascript -e 'display notification "Preparando DropCut Studio v1.4 e abrindo tela de login..." with title "DropCut Studio v1.4 by @rogerhenriqueofficial"' || true
 
 launchctl bootout "gui/$(id -u)/com.dropcut.engine" 2>/dev/null || true
 pkill -f "DropCut/engine/dist/server.js" 2>/dev/null || true
@@ -264,7 +264,7 @@ cat > "$LAUNCHER_APP/Contents/Info.plist" << 'LPLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
-  <string>1.3.0</string>
+  <string>1.4.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -294,7 +294,7 @@ done
 
 trap - ERR
 if [ "$SILENT_UPDATE" = "1" ]; then
-  osascript -e 'display dialog "DropCut Studio v1.3 atualizado com sucesso (sem precisar desinstalar)!\n\nSua conta e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Studio v1.3 by @rogerhenriqueofficial"' || true
+  osascript -e 'display dialog "DropCut Studio v1.4 atualizado com sucesso (sem precisar desinstalar)!\n\nSua conta e pastas foram preservadas. Feche e reabra o painel DropCut no Adobe Premiere Pro." buttons {"OK"} default button "OK" with title "DropCut Studio v1.4 by @rogerhenriqueofficial"' || true
 else
   open "http://127.0.0.1:48720/activate"
 fi

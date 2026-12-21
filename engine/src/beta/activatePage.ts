@@ -9,7 +9,7 @@ export function renderLocalActivatePage(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DropCut Studio v1.3 — Login &amp; Instalação no Premiere</title>
+<title>DropCut Studio v1.4 — Login &amp; Instalação no Premiere</title>
 <style>
   :root {
     --bg-root: #111215;
@@ -404,7 +404,7 @@ export function renderLocalActivatePage(): string {
         <span class="win-dot min"></span>
         <span class="win-dot max"></span>
       </div>
-      <div class="win-title">DropCut Studio v1.3 • Portal Oficial</div>
+      <div class="win-title">DropCut Studio v1.4 • Portal Oficial</div>
       <div class="win-step-pill" id="win-step-pill">Etapa 2 de 3 • Login</div>
     </div>
 
@@ -426,7 +426,7 @@ export function renderLocalActivatePage(): string {
           <div class="brand-left">
             <div class="brand-logo">DC</div>
             <div>
-              <div class="brand-title">DropCut Studio v1.3</div>
+              <div class="brand-title">DropCut Studio v1.4</div>
               <div class="brand-sub" id="header-sub">Entre com o mesmo e-mail usado na compra</div>
             </div>
           </div>
