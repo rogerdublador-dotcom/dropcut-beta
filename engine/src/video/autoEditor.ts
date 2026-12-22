@@ -67,7 +67,7 @@ export type AutoEditMode = "highlights" | "complete";
 
 export interface AutoEditJob {
   id: string;
-  status: "queued" | "processing" | "done" | "error";
+  status: "queued" | "processing" | "done" | "error" | "cancelled";
   progress: number;
   stage: string;
   rotatedCount: number;
@@ -79,6 +79,7 @@ export interface AutoEditJob {
   totalDurationSeconds: number;
   gapSeconds: number;
   gapMode: "auto" | "fixed";
+  abortController?: AbortController;
   error?: string;
   createdAt: number;
 }
@@ -1241,6 +1242,12 @@ function planAutoEditSfx(
   return cues;
 }
 
+function throwIfAutoEditAborted(job: AutoEditJob, signal?: AbortSignal): void {
+  if (signal?.aborted || job.status === "cancelled") {
+    throw new Error("AUTOEDIT_ABORTED");
+  }
+}
+
 export async function executeAutoEditJob(
   job: AutoEditJob,
   params: {
@@ -1253,9 +1260,11 @@ export async function executeAutoEditJob(
     beatMarkersSeconds?: number[];
     gapSeconds?: number;
     gapMode?: "auto" | "fixed";
+    signal?: AbortSignal;
   }
 ): Promise<void> {
   try {
+    throwIfAutoEditAborted(job, params.signal);
     job.status = "processing";
     job.progress = 2;
     job.stage = "Inicializando detector neural de rotação e estabilidade IA...";
@@ -1284,6 +1293,7 @@ export async function executeAutoEditJob(
     const fallbackBestPerClip: EvaluatedTakeSegment[] = [];
 
     for (let i = 0; i < clips.length; i++) {
+      throwIfAutoEditAborted(job, params.signal);
       const clip = clips[i];
       const basePct = Math.round((i / clips.length) * 84);
       job.progress = Math.max(3, basePct);
@@ -1291,6 +1301,7 @@ export async function executeAutoEditJob(
 
       await access(clip.mediaPath);
       let meta = await probeClipMeta(clip.mediaPath);
+      throwIfAutoEditAborted(job, params.signal);
 
       const rangeStart = Math.max(0, clip.inPointSeconds || 0);
       const rawEnd =
@@ -1315,6 +1326,7 @@ export async function executeAutoEditJob(
           rangeEnd,
           seqIsVertical
         );
+        throwIfAutoEditAborted(job, params.signal);
         if (rotCheck.deltaAngle !== 0) {
           const label =
             rotCheck.finalTagAngle === -90
@@ -1325,6 +1337,7 @@ export async function executeAutoEditJob(
           job.stage = `Rotacionando (${label}, ${rotCheck.confidencePct}% IA): ${clip.clipName}`;
           const outPath = await resolveRotatedOutputPath(clip.mediaPath, "second-folder");
           await runFfmpegStreamRotate(clip.mediaPath, outPath, rotCheck.finalTagAngle);
+          throwIfAutoEditAborted(job, params.signal);
           mediaPathToPlace = outPath;
           rotatedAngle = rotCheck.finalTagAngle;
           wasRotated = true;
@@ -1339,6 +1352,7 @@ export async function executeAutoEditJob(
           ? `Decupagem completa (${i + 1}/${clips.length}): ${clip.clipName}`
           : `Melhores momentos (${i + 1}/${clips.length}): ${clip.clipName}`;
       const buckets = await sampleTakeBuckets(mediaPathToPlace, rangeStart, rangeEnd);
+      throwIfAutoEditAborted(job, params.signal);
       const analyzed = chooseAiHighlightsFromTake(
         clip,
         mediaPathToPlace,
@@ -1384,6 +1398,7 @@ export async function executeAutoEditJob(
       }
     }
 
+    throwIfAutoEditAborted(job, params.signal);
     if (evaluatedSegments.length === 0 && fallbackBestPerClip.length > 0) {
       evaluatedSegments.push(...fallbackBestPerClip);
     }
@@ -1444,6 +1459,7 @@ export async function executeAutoEditJob(
 
     let sfxCues: AutoEditPlannedSfx[] = [];
     if (params.autoSfx) {
+      throwIfAutoEditAborted(job, params.signal);
       job.progress = 95;
       job.stage = "Selecionando efeitos sonoros (SFX) estratégicos...";
       await ensureBuiltinSfxPack();
@@ -1451,6 +1467,7 @@ export async function executeAutoEditJob(
       sfxCues = planAutoEditSfx(plannedCuts, sfxRes.items);
     }
 
+    throwIfAutoEditAborted(job, params.signal);
     job.cuts = plannedCuts;
     job.sfxCues = sfxCues;
     job.totalDurationSeconds = Number(totalEnd.toFixed(2));
@@ -1458,6 +1475,11 @@ export async function executeAutoEditJob(
     job.status = "done";
     job.stage = `Decupagem concluída: ${plannedCuts.length} corte(s), ${job.rotatedCount} rotacionado(s), ${sfxCues.length} SFX.`;
   } catch (err) {
+    if (params.signal?.aborted || job.status === "cancelled" || (err instanceof Error && err.message === "AUTOEDIT_ABORTED")) {
+      job.status = "cancelled";
+      job.stage = "Decupagem interrompida pelo usuário.";
+      return;
+    }
     job.status = "error";
     job.error = err instanceof Error ? err.message : String(err);
     job.stage = "Erro no Auto Edit.";

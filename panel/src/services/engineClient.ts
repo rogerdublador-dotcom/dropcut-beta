@@ -943,7 +943,7 @@ export type AutoEditMode = "highlights" | "complete";
 
 export interface AutoEditJob {
   id: string;
-  status: "queued" | "processing" | "done" | "error";
+  status: "queued" | "processing" | "done" | "error" | "cancelled";
   progress: number;
   stage: string;
   rotatedCount: number;
@@ -984,6 +984,10 @@ export async function getAutoEditStatusOnEngine(jobId: string): Promise<AutoEdit
   const res = await fetch(`${ENGINE_BASE_URL}/auto-edit/status/${encodeURIComponent(jobId)}`);
   if (!res.ok) throw new Error(`HTTP ${res.status} ao consultar Auto Edit`);
   return (await res.json()) as AutoEditJob;
+}
+
+export async function cancelAutoEditJobOnEngine(jobId: string): Promise<void> {
+  await postJson(`/auto-edit/cancel/${encodeURIComponent(jobId)}`, {});
 }
 
 export function getAutoEditThumbUrl(

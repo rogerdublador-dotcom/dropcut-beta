@@ -3345,16 +3345,24 @@
           </div>
         </div>
 
-        <!-- CTA PRINCIPAL STITCH -->
-        <div id="btn-run-autoedit" class="ae-hero-btn" role="button" tabindex="0" style="justify-content:center;min-height:42px;margin-bottom:8px;">
-          <svg class="ae-btn-ico-idle" viewBox="0 0 24 24" width="16" height="16" style="margin-right:8px;flex-shrink:0;" fill="none" stroke="#111215" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-          </svg>
-          <svg class="ae-btn-ico-spin" viewBox="0 0 24 24" width="16" height="16" style="margin-right:8px;flex-shrink:0;">
-            <circle cx="12" cy="12" r="9" fill="none" stroke="#111215" stroke-width="2.6" stroke-dasharray="18 10"/>
-          </svg>
-          <span id="ae-hero-title" class="ae-hero-title">EXECUTAR AUTO EDIT IA</span>
-          <span id="ae-hero-sub" style="display:none;"></span>
+        <!-- CTA PRINCIPAL STITCH + BOTÃO PARAR -->
+        <div style="display:flex;align-items:stretch;margin-bottom:8px;">
+          <div id="btn-run-autoedit" class="ae-hero-btn" role="button" tabindex="0" style="flex:1;justify-content:center;min-height:42px;margin-bottom:0;">
+            <svg class="ae-btn-ico-idle" viewBox="0 0 24 24" width="16" height="16" style="margin-right:8px;flex-shrink:0;" fill="none" stroke="#111215" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            <svg class="ae-btn-ico-spin" viewBox="0 0 24 24" width="16" height="16" style="margin-right:8px;flex-shrink:0;">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="#111215" stroke-width="2.6" stroke-dasharray="18 10"/>
+            </svg>
+            <span id="ae-hero-title" class="ae-hero-title">EXECUTAR AUTO EDIT IA</span>
+            <span id="ae-hero-sub" style="display:none;"></span>
+          </div>
+          <div id="btn-stop-autoedit" class="split-tl-btn danger" role="button" tabindex="0" style="display:none;flex:0 0 auto;min-height:42px;padding:0 14px;margin-left:8px;margin-bottom:0;background-color:#7f1d1d;border-color:#ef4444;color:#ffffff;font-weight:800;">
+            <svg viewBox="0 0 24 24" width="12" height="12" style="margin-right:6px;flex-shrink:0;">
+              <rect x="4" y="4" width="16" height="16" rx="2" fill="#ffffff"/>
+            </svg>
+            <span id="btn-stop-autoedit-label">PARAR</span>
+          </div>
         </div>
 
         <div id="ae-stage-pills" class="ae-stage-pills">

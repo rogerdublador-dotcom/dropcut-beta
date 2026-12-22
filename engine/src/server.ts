@@ -1028,6 +1028,7 @@ const server = http.createServer(async (req, res) => {
 
       const gapMode: "auto" | "fixed" = body.gapMode === "fixed" ? "fixed" : "auto";
       const editMode: AutoEditMode = body.editMode === "complete" ? "complete" : "highlights";
+      const abortController = new AbortController();
       const job: AutoEditJob = {
         id: randomUUID(),
         status: "queued",
@@ -1042,6 +1043,7 @@ const server = http.createServer(async (req, res) => {
         totalDurationSeconds: 0,
         gapSeconds: typeof body.gapSeconds === "number" ? body.gapSeconds : 0.28,
         gapMode,
+        abortController,
         createdAt: Date.now(),
       };
       autoEditJobs.set(job.id, job);
@@ -1058,6 +1060,7 @@ const server = http.createServer(async (req, res) => {
           : undefined,
         gapSeconds: body.gapSeconds,
         gapMode,
+        signal: abortController.signal,
       });
       sendJson(res, 202, { jobId: job.id });
       return;
@@ -1125,6 +1128,22 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && urlPath.startsWith("/auto-edit/cancel/")) {
+      const jobId = decodeURIComponent(urlPath.slice("/auto-edit/cancel/".length));
+      const job = autoEditJobs.get(jobId);
+      if (!job) {
+        sendJson(res, 404, { error: "Auto Edit job not found" });
+        return;
+      }
+      if (job.status === "queued" || job.status === "processing") {
+        job.status = "cancelled";
+        job.stage = "Parando decupagem com IA...";
+        job.abortController?.abort();
+      }
+      sendJson(res, 200, { ok: true, id: job.id, status: job.status });
+      return;
+    }
+
     if (req.method === "GET" && urlPath.startsWith("/auto-edit/status/")) {
       const jobId = urlPath.slice("/auto-edit/status/".length);
       const job = autoEditJobs.get(jobId);
@@ -1132,7 +1151,8 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 404, { error: "Auto Edit job not found" });
         return;
       }
-      sendJson(res, 200, job);
+      const { abortController: _ac, ...safeJob } = job;
+      sendJson(res, 200, safeJob);
       return;
     }
 

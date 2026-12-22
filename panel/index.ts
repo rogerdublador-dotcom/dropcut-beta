@@ -55,6 +55,7 @@ import {
   activateBetaCodeOnEngine,
   analyzeBestMusicPartsOnEngine,
   applyUpdateOnEngine,
+  cancelAutoEditJobOnEngine,
   cancelMulticamJobOnEngine,
   checkEngineHealth,
   checkUpdateOnEngine,
@@ -7784,6 +7785,17 @@ function setupControls(): void {
     openAutoEditSpacingModal();
   });
 
+  $("btn-stop-autoedit").addEventListener("click", () => {
+    if (!activeAutoEditJobId && !isBusy) return;
+    autoEditCancelRequested = true;
+    setBtnDisabled("btn-stop-autoedit", true);
+    $("btn-stop-autoedit-label").textContent = "PARANDO...";
+    if (activeAutoEditJobId) {
+      void cancelAutoEditJobOnEngine(activeAutoEditJobId).catch(() => {});
+    }
+    logMsg("Parando decupagem com IA...", "info");
+  });
+
   document.querySelectorAll(".ae-gap-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
       const raw = pill.getAttribute("data-aegap") || "auto";
@@ -7831,12 +7843,16 @@ function setupControls(): void {
   });
 }
 
+let activeAutoEditJobId: string | null = null;
+let autoEditCancelRequested = false;
+
 function setAutoEditProgress(visible: boolean, pct = 0, stage = ""): void {
   const wrap = $("autoedit-progress-wrap");
   const fill = $("autoedit-progress-fill");
   const stageEl = $("autoedit-progress-stage");
   const pctEl = $("autoedit-progress-pct");
   const heroBtn = $("btn-run-autoedit");
+  const stopBtn = $("btn-stop-autoedit");
   const topBtn = $("btn-top-auto-edit");
   const heroTitle = $("ae-hero-title");
   const heroSub = $("ae-hero-sub");
@@ -7849,6 +7865,11 @@ function setAutoEditProgress(visible: boolean, pct = 0, stage = ""): void {
   stagePills.classList.toggle("visible", visible);
   heroBtn.classList.toggle("running", visible);
   topBtn.classList.toggle("running", visible);
+  stopBtn.style.display = visible ? "flex" : "none";
+  if (!visible) {
+    setBtnDisabled("btn-stop-autoedit", false);
+    $("btn-stop-autoedit-label").textContent = "PARAR";
+  }
 
   const clamped = Math.max(0, Math.min(100, pct));
   fill.style.width = `${clamped}%`;
@@ -8004,7 +8025,13 @@ async function handleQuickFixAutoEditRotation(angle: RotateAngle): Promise<void>
 
 async function waitForAutoEditJob(jobId: string): Promise<AutoEditJob> {
   while (true) {
+    if (autoEditCancelRequested) {
+      throw new Error("AUTOEDIT_CANCELLED");
+    }
     const job = await getAutoEditStatusOnEngine(jobId);
+    if (autoEditCancelRequested || job.status === "cancelled") {
+      throw new Error("AUTOEDIT_CANCELLED");
+    }
     setAutoEditProgress(true, job.progress, job.stage);
     if (job.status === "done") return job;
     if (job.status === "error") {
@@ -8129,6 +8156,8 @@ async function runAutoEditPipeline(): Promise<void> {
   }
 
   isBusy = true;
+  autoEditCancelRequested = false;
+  activeAutoEditJobId = null;
   setBtnDisabled("btn-run-autoedit", true);
   setAutoEditProgress(
     true,
@@ -8180,8 +8209,16 @@ async function runAutoEditPipeline(): Promise<void> {
       gapSeconds: autoEditGapSeconds,
       gapMode: autoEditGapMode,
     });
+    activeAutoEditJobId = jobId;
+    if (autoEditCancelRequested) {
+      void cancelAutoEditJobOnEngine(jobId).catch(() => {});
+      throw new Error("AUTOEDIT_CANCELLED");
+    }
 
     const job = await waitForAutoEditJob(jobId);
+    if (autoEditCancelRequested) {
+      throw new Error("AUTOEDIT_CANCELLED");
+    }
     setAutoEditProgress(true, 97, "Montando sequência e inserindo SFX no Premiere...");
 
     const timelineRes = await buildAutoEditOnTimeline({
@@ -8251,8 +8288,17 @@ async function runAutoEditPipeline(): Promise<void> {
     );
   } catch (err) {
     setAutoEditProgress(false);
-    logMsg(err instanceof Error ? err.message : String(err), "err");
+    if (
+      autoEditCancelRequested ||
+      (err instanceof Error && err.message === "AUTOEDIT_CANCELLED")
+    ) {
+      logMsg("Decupagem com IA interrompida pelo usuário.", "info");
+    } else {
+      logMsg(err instanceof Error ? err.message : String(err), "err");
+    }
   } finally {
+    activeAutoEditJobId = null;
+    autoEditCancelRequested = false;
     isBusy = false;
     setBtnDisabled("btn-run-autoedit", false);
   }
