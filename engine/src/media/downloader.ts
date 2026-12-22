@@ -66,6 +66,7 @@ export interface DownloadedMediaItem {
   platform: DownloadPlatform;
   isAudio: boolean;
   subFolder: DownloadSubFolder;
+  projectFolder?: string;
   ext: string;
   sizeMb: number;
   modifiedAt: number;
@@ -106,15 +107,55 @@ export function getDownloadsDir(customDir?: string): string {
   return path.join(os.homedir(), "Downloads", "DropCut Downloads");
 }
 
+export function sanitizeProjectFolderName(rawProjectName?: string): string | null {
+  if (!rawProjectName) return null;
+  let cleaned = rawProjectName.trim();
+  if (!cleaned) return null;
+  const low = cleaned.toLowerCase();
+  if (
+    low === "nenhum projeto" ||
+    low === "nenhum" ||
+    low === "projeto aberto" ||
+    low === "projeto sem nome"
+  ) {
+    return null;
+  }
+  cleaned = cleaned.replace(/\.prproj$/i, "").trim();
+  cleaned = cleaned.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, 64);
+}
+
+export function getProjectDownloadsRoot(baseDir: string, projectName?: string): {
+  scopeDir: string;
+  projectFolder: string;
+} {
+  const safeProj = sanitizeProjectFolderName(projectName);
+  if (safeProj) {
+    return {
+      scopeDir: path.join(baseDir, "Projetos", safeProj),
+      projectFolder: safeProj,
+    };
+  }
+  return {
+    scopeDir: path.join(baseDir, "Projetos", "Geral"),
+    projectFolder: "Geral",
+  };
+}
+
 export function getOrganizedSubdir(
   baseDir: string,
-  format: DownloadFormat
-): { targetDir: string; subFolder: "Áudios" | "Vídeos" } {
+  format: DownloadFormat,
+  projectName?: string
+): { scopeDir: string; targetDir: string; subFolder: "Áudios" | "Vídeos"; projectFolder: string } {
+  const { scopeDir, projectFolder } = getProjectDownloadsRoot(baseDir, projectName);
   const isAudio = format.startsWith("audio");
   const subFolder: "Áudios" | "Vídeos" = isAudio ? "Áudios" : "Vídeos";
   return {
-    targetDir: path.join(baseDir, subFolder),
+    scopeDir,
+    targetDir: path.join(scopeDir, subFolder),
     subFolder,
+    projectFolder,
   };
 }
 
@@ -542,6 +583,7 @@ export async function executeDownloadJob(
     platformHint?: DownloadPlatform;
     titleHint?: string;
     outputDir?: string;
+    projectName?: string;
   }
 ): Promise<void> {
   try {
@@ -556,10 +598,15 @@ export async function executeDownloadJob(
 
     const ffmpegPath = getFfmpegBinary();
     const baseDir = getDownloadsDir(opts.outputDir);
-    const { targetDir, subFolder } = getOrganizedSubdir(baseDir, opts.format);
+    const { scopeDir, targetDir, subFolder } = getOrganizedSubdir(
+      baseDir,
+      opts.format,
+      opts.projectName
+    );
     job.subFolder = subFolder;
 
     await mkdir(baseDir, { recursive: true });
+    await mkdir(scopeDir, { recursive: true });
     await mkdir(targetDir, { recursive: true });
 
     job.status = "downloading";
@@ -699,6 +746,11 @@ export async function executeDownloadJob(
     }
 
     const baseFile = path.basename(downloadedPath);
+    await saveDownloadIndexEntry(scopeDir, subFolder, baseFile, {
+      platform: opts.platformHint ?? job.platform,
+      title: opts.titleHint,
+      subFolder,
+    });
     await saveDownloadIndexEntry(baseDir, subFolder, baseFile, {
       platform: opts.platformHint ?? job.platform,
       title: opts.titleHint,
@@ -717,26 +769,52 @@ export async function executeDownloadJob(
   }
 }
 
-export async function listDownloadedMedia(customDir?: string): Promise<{
+export async function listDownloadedMedia(
+  customDir?: string,
+  opts?: { projectName?: string; includeAllProjects?: boolean }
+): Promise<{
   downloadDir: string;
+  projectScopeDir: string;
+  projectFolder: string;
   audioDir: string;
   videoDir: string;
   ytDlpReady: boolean;
   items: DownloadedMediaItem[];
 }> {
   const downloadDir = getDownloadsDir(customDir);
-  const audioDir = path.join(downloadDir, "Áudios");
-  const videoDir = path.join(downloadDir, "Vídeos");
+  const { scopeDir, projectFolder } = getProjectDownloadsRoot(downloadDir, opts?.projectName);
+  const audioDir = path.join(scopeDir, "Áudios");
+  const videoDir = path.join(scopeDir, "Vídeos");
   const ytDlp = await resolveYtDlpBinary();
   const items: DownloadedMediaItem[] = [];
   const seenPaths = new Set<string>();
-  const metaIndex = await readDownloadIndex(downloadDir);
+  const scopeMetaIndex = await readDownloadIndex(scopeDir);
+  const baseMetaIndex = await readDownloadIndex(downloadDir);
 
-  const scanDirs: Array<{ dirPath: string; subFolder: DownloadSubFolder }> = [
-    { dirPath: audioDir, subFolder: "Áudios" },
-    { dirPath: videoDir, subFolder: "Vídeos" },
-    { dirPath: downloadDir, subFolder: "Raiz" },
+  const scanDirs: Array<{ dirPath: string; subFolder: DownloadSubFolder; projName: string }> = [
+    { dirPath: audioDir, subFolder: "Áudios", projName: projectFolder },
+    { dirPath: videoDir, subFolder: "Vídeos", projName: projectFolder },
   ];
+
+  if (opts?.includeAllProjects) {
+    const projetosRoot = path.join(downloadDir, "Projetos");
+    if (fs.existsSync(projetosRoot)) {
+      const projEntries = await readdir(projetosRoot, { withFileTypes: true }).catch(() => []);
+      for (const p of projEntries) {
+        if (!p.isDirectory() || p.name === projectFolder) continue;
+        const pRoot = path.join(projetosRoot, p.name);
+        scanDirs.push(
+          { dirPath: path.join(pRoot, "Áudios"), subFolder: "Áudios", projName: p.name },
+          { dirPath: path.join(pRoot, "Vídeos"), subFolder: "Vídeos", projName: p.name }
+        );
+      }
+    }
+    scanDirs.push(
+      { dirPath: path.join(downloadDir, "Áudios"), subFolder: "Áudios", projName: "Anteriores" },
+      { dirPath: path.join(downloadDir, "Vídeos"), subFolder: "Vídeos", projName: "Anteriores" },
+      { dirPath: downloadDir, subFolder: "Raiz", projName: "Anteriores" }
+    );
+  }
 
   for (const target of scanDirs) {
     if (!fs.existsSync(target.dirPath)) continue;
@@ -753,18 +831,19 @@ export async function listDownloadedMedia(customDir?: string): Promise<{
       if (!info || info.size <= 0) continue;
 
       const relKey = target.subFolder === "Raiz" ? e.name : `${target.subFolder}/${e.name}`;
-      const rec = metaIndex[relKey] ?? metaIndex[e.name];
+      const rec = scopeMetaIndex[relKey] ?? scopeMetaIndex[e.name] ?? baseMetaIndex[relKey] ?? baseMetaIndex[e.name];
       const isAudio = /\.(wav|mp3|m4a|aac)$/i.test(ext);
       const inferredPlatform: DownloadPlatform =
         rec?.platform ?? (/_\[[A-Za-z0-9_-]{11}\]/.test(e.name) ? "YouTube" : "Web");
 
       items.push({
-        id: relKey,
+        id: `${target.projName}/${relKey}`,
         name: rec?.title || path.basename(e.name, ext),
         filePath: full,
         platform: inferredPlatform,
         isAudio,
         subFolder: target.subFolder,
+        projectFolder: target.projName,
         ext: ext.replace(".", "").toUpperCase(),
         sizeMb: Number((info.size / (1024 * 1024)).toFixed(1)),
         modifiedAt: info.mtimeMs,
@@ -776,6 +855,8 @@ export async function listDownloadedMedia(customDir?: string): Promise<{
 
   return {
     downloadDir,
+    projectScopeDir: scopeDir,
+    projectFolder,
     audioDir,
     videoDir,
     ytDlpReady: Boolean(ytDlp),

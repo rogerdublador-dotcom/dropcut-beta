@@ -3469,178 +3469,231 @@
 
       <!-- TAB 2: STEMS + PLAYER + EQ GRÁFICO + EFEITOS VOCAIS/BEAT -->
       <div id="tab-stems" class="tab-panel">
-        <!-- 1. SEPARADOR -->
-        <div class="card">
-          <div class="card-title">
-            <span>Separador de Voz &amp; Instrumentos</span>
-            <span class="badge">100% OFFLINE</span>
-          </div>
+        <!-- SUB-NAVEGAÇÃO ORGANIZADA DA ABA STEMS & EQ -->
+        <div class="preset-pills" style="margin-bottom:9px;">
+          <div id="stems-subtab-sep" class="preset-pill active" role="button">1. Separar (Bin / Timeline)</div>
+          <div id="stems-subtab-player" class="preset-pill" role="button">2. Player &amp; Enviar <span id="stems-subtab-count" style="margin-left:4px;color:#FBBF24;"></span></div>
+          <div id="stems-subtab-eq" class="preset-pill" role="button">3. Equalizador &amp; FX</div>
+        </div>
 
-          <div class="radio-group">
-            <div id="mode-2stems" class="mode-btn selected">
-              <strong>2 Stems</strong>
-              Voz + Instrumental
-              <div class="dots-row">
-                <span class="mini-dot" style="background-color:#F59E0B;"></span>
-                <span class="mini-dot" style="background-color:#a855f7;"></span>
+        <!-- 1. SEPARADOR (DA BIN DO PROJETO, TIMELINE OU PC) -->
+        <div id="stems-view-sep" style="display:flex;flex-direction:column;">
+          <div class="card">
+            <div class="card-title">
+              <span>Separar Voz &amp; Beat</span>
+              <span class="badge">100% OFFLINE</span>
+            </div>
+
+            <div style="font-size:10.5px;color:#9CA3AF;font-weight:700;margin-bottom:5px;">
+              De onde vem o áudio ou vídeo?
+            </div>
+            <div class="preset-pills" style="margin-bottom:9px;">
+              <div id="stems-src-bin" class="preset-pill active" role="button">📁 Da Bin do Projeto</div>
+              <div id="stems-src-tl" class="preset-pill" role="button">🎬 Clipe na Timeline</div>
+              <div id="stems-src-pc" class="preset-pill" role="button">💻 Arquivo do PC</div>
+            </div>
+
+            <!-- PAINEL A: ESCOLHER DIRETO DA BIN DO PROJETO (SEM PROCURAR NO EXPLORADOR) -->
+            <div id="stems-bin-box" style="display:flex;flex-direction:column;margin-bottom:10px;padding:9px;border-radius:8px;background-color:#13151A;border:1px solid #272B35;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                <span id="stems-bin-proj-label" style="font-size:11px;font-weight:700;color:#F3F4F6;">Mídias na Bin do Projeto</span>
+                <div style="display:flex;align-items:center;">
+                  <span id="stems-bin-count-badge" class="badge" style="margin-right:5px;">0 itens</span>
+                  <div id="btn-stems-scan-bin" class="badge violet" role="button" tabindex="0" style="cursor:pointer;">↻ Ler Bins</div>
+                </div>
+              </div>
+
+              <div class="sfx-cat-row" style="margin-bottom:6px;">
+                <div data-binfilter="Todos" class="sfx-cat-pill stems-bin-filter active" role="button">Todos</div>
+                <div data-binfilter="Áudios" class="sfx-cat-pill stems-bin-filter" role="button">Só Áudios</div>
+                <div data-binfilter="Vídeos" class="sfx-cat-pill stems-bin-filter" role="button">Vídeos</div>
+                <div data-binfilter="DropCut" class="sfx-cat-pill stems-bin-filter" role="button">DropCut Bins</div>
+              </div>
+
+              <div id="stems-bin-list" class="stems-list" style="max-height:190px;overflow-y:auto;margin-bottom:7px;">
+                <div class="empty-box" style="padding:10px;">Clique em <b>↻ Ler Bins</b> ou abra um projeto no Premiere para listar suas músicas e takes da Bin.</div>
+              </div>
+
+              <div id="btn-stems-run-bin" class="btn-primary" role="button" tabindex="0" style="margin-bottom:0;min-height:40px;">
+                <span>✂ Separar Item Selecionado da Bin</span>
               </div>
             </div>
-            <div id="mode-4stems" class="mode-btn">
-              <strong>4 Stems</strong>
-              Voz + Bat + Baixo + Inst
-              <div class="dots-row">
-                <span class="mini-dot" style="background-color:#F59E0B;"></span>
-                <span class="mini-dot" style="background-color:#f59e0b;"></span>
-                <span class="mini-dot" style="background-color:#f43f5e;"></span>
-                <span class="mini-dot" style="background-color:#a855f7;"></span>
+
+            <!-- PAINEL B: CLIPE SELECIONADO NA TIMELINE -->
+            <div id="stems-tl-box" style="display:none;flex-direction:column;margin-bottom:10px;">
+              <div id="toggle-trim-range" class="toggle-row" role="button" tabindex="0">
+                <div class="toggle-left">
+                  <div class="toggle-ico">
+                    <svg viewBox="0 0 24 24" width="13" height="13">
+                      <path d="M9.64 7.64a3.5 3.5 0 1 0-1.41 1.41L10.59 11.4 8.23 13.76a3.5 3.5 0 1 0 1.41 1.41L20 4.82V3h-1.82l-8.54 4.64zM6 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0 11a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm7.5-5.5l4.68 4.68H20v-1.82l-4.68-4.68-1.82 1.82z" fill="#F59E0B"/>
+                    </svg>
+                  </div>
+                  <span class="toggle-text">Separar apenas o trecho cortado (In/Out)</span>
+                </div>
+                <div id="switch-trim-range" class="toggle-switch on">
+                  <div class="toggle-knob"></div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          <div class="radio-group">
-            <div id="speed-fast" class="mode-btn selected">
-              <strong>Modo Rápido</strong>
-              +Velocidade na separação
-            </div>
-            <div id="speed-hq" class="mode-btn">
-              <strong>Alta Precisão</strong>
-              Bordas mais suaves
-            </div>
-          </div>
-
-          <div id="toggle-trim-range" class="toggle-row" role="button" tabindex="0">
-            <div class="toggle-left">
-              <div class="toggle-ico">
-                <svg viewBox="0 0 24 24" width="13" height="13">
-                  <path d="M9.64 7.64a3.5 3.5 0 1 0-1.41 1.41L10.59 11.4 8.23 13.76a3.5 3.5 0 1 0 1.41 1.41L20 4.82V3h-1.82l-8.54 4.64zM6 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0 11a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm7.5-5.5l4.68 4.68H20v-1.82l-4.68-4.68-1.82 1.82z" fill="#F59E0B"/>
+              <div id="btn-separate-timeline" class="btn-primary" role="button" tabindex="0" style="margin-bottom:0;">
+                <svg class="btn-ico" viewBox="0 0 24 24" width="15" height="15">
+                  <rect x="2" y="9" width="3" height="6" rx="1.5" fill="#111215"/>
+                  <rect x="7" y="5" width="3" height="14" rx="1.5" fill="#111215"/>
+                  <rect x="12" y="2" width="3" height="20" rx="1.5" fill="#111215"/>
+                  <rect x="17" y="6" width="3" height="12" rx="1.5" fill="#111215"/>
                 </svg>
+                <span>Separar Clipe Selecionado na Timeline</span>
               </div>
-              <span class="toggle-text">Separar apenas o trecho cortado (In/Out)</span>
             </div>
-            <div id="switch-trim-range" class="toggle-switch on">
-              <div class="toggle-knob"></div>
-            </div>
-          </div>
 
-          <div class="btn-row">
-            <div id="btn-separate-timeline" class="btn-primary" role="button" tabindex="0">
-              <svg class="btn-ico" viewBox="0 0 24 24" width="15" height="15">
-                <rect x="2" y="9" width="3" height="6" rx="1.5" fill="#111215"/>
-                <rect x="7" y="5" width="3" height="14" rx="1.5" fill="#111215"/>
-                <rect x="12" y="2" width="3" height="20" rx="1.5" fill="#111215"/>
-                <rect x="17" y="6" width="3" height="12" rx="1.5" fill="#111215"/>
-              </svg>
-              <span>Separar Clipe Selecionado na Timeline</span>
+            <!-- PAINEL C: ARQUIVO DO PC -->
+            <div id="stems-pc-box" style="display:none;flex-direction:column;margin-bottom:10px;">
+              <div id="btn-separate-file" class="btn-primary" role="button" tabindex="0" style="margin-bottom:0;">
+                <svg class="btn-ico" viewBox="0 0 24 24" width="14" height="14">
+                  <path d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4z" fill="#111215"/>
+                </svg>
+                <span>Escolher Música / Vídeo do Computador...</span>
+              </div>
             </div>
-            <div id="btn-separate-file" class="btn-secondary" role="button" tabindex="0">
-              <svg class="btn-ico" viewBox="0 0 24 24" width="14" height="14">
-                <path d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4z" fill="#F59E0B"/>
-              </svg>
-              <span>Ou escolher arquivo do computador...</span>
-            </div>
-          </div>
 
-          <div id="stems-progress-wrap" class="progress-wrap">
-            <div class="progress-track">
-              <div id="stems-progress-fill" class="progress-fill"></div>
+            <!-- OPÇÕES DE QUALIDADE E STEMS -->
+            <div class="radio-group">
+              <div id="mode-2stems" class="mode-btn selected">
+                <strong>2 Stems</strong>
+                Voz + Instrumental
+                <div class="dots-row">
+                  <span class="mini-dot" style="background-color:#F59E0B;"></span>
+                  <span class="mini-dot" style="background-color:#a855f7;"></span>
+                </div>
+              </div>
+              <div id="mode-4stems" class="mode-btn">
+                <strong>4 Stems</strong>
+                Voz + Bat + Baixo + Inst
+                <div class="dots-row">
+                  <span class="mini-dot" style="background-color:#F59E0B;"></span>
+                  <span class="mini-dot" style="background-color:#f59e0b;"></span>
+                  <span class="mini-dot" style="background-color:#f43f5e;"></span>
+                  <span class="mini-dot" style="background-color:#a855f7;"></span>
+                </div>
+              </div>
             </div>
-            <div class="progress-label">
-              <span id="stems-progress-stage">Preparando...</span>
-              <span id="stems-progress-pct">0%</span>
+
+            <div class="radio-group" style="margin-bottom:4px;">
+              <div id="speed-fast" class="mode-btn selected">
+                <strong>Modo Rápido</strong>
+                +Velocidade na separação
+              </div>
+              <div id="speed-hq" class="mode-btn">
+                <strong>Alta Precisão</strong>
+                Bordas mais suaves
+              </div>
+            </div>
+
+            <div id="stems-progress-wrap" class="progress-wrap">
+              <div class="progress-track">
+                <div id="stems-progress-fill" class="progress-fill"></div>
+              </div>
+              <div class="progress-label">
+                <span id="stems-progress-stage">Preparando...</span>
+                <span id="stems-progress-pct">0%</span>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- 2. FAIXAS SEPARADAS + PLAYER MULTI-FAIXA -->
-        <div class="card">
-          <div class="card-title">
-            <span>Faixas Separadas &amp; Player</span>
-            <span id="tracks-source-badge" class="badge violet">0 faixas</span>
-          </div>
+        <div id="stems-view-player" style="display:none;flex-direction:column;">
+          <div class="card">
+            <div class="card-title">
+              <span>Faixas Separadas &amp; Player</span>
+              <span id="tracks-source-badge" class="badge violet">0 faixas</span>
+            </div>
 
-          <div id="tracks-empty">
-            <div id="track-map-grid" class="track-preview-grid"></div>
-          </div>
+            <div id="tracks-empty">
+              <div id="track-map-grid" class="track-preview-grid"></div>
+            </div>
 
-          <div id="tracks-workspace" style="display:none; flex-direction:column;">
-            <select id="session-picker" class="session-select"></select>
+            <div id="tracks-workspace" style="display:none; flex-direction:column;">
+              <select id="session-picker" class="session-select"></select>
 
-            <div class="player-box">
-              <div class="player-top">
-                <div class="player-controls">
-                  <div id="player-play-toggle" class="ctrl-btn" role="button" title="Reproduzir / Pausar">
-                    <svg id="player-play-ico" viewBox="0 0 24 24" width="14" height="14">
-                      <polygon points="7,4 20,12 7,20" fill="#ffffff"/>
-                    </svg>
+              <div class="player-box">
+                <div class="player-top">
+                  <div class="player-controls">
+                    <div id="player-play-toggle" class="ctrl-btn" role="button" title="Reproduzir / Pausar">
+                      <svg id="player-play-ico" viewBox="0 0 24 24" width="14" height="14">
+                        <polygon points="7,4 20,12 7,20" fill="#ffffff"/>
+                      </svg>
+                    </div>
+                    <div id="player-stop-btn" class="ctrl-btn stop" role="button" title="Parar">
+                      <svg viewBox="0 0 24 24" width="12" height="12">
+                        <rect x="6" y="6" width="12" height="12" rx="2" fill="#e2e8f0"/>
+                      </svg>
+                    </div>
+                    <span id="player-mode-label" style="font-size:11px;color:#cbd5e1;font-weight:600;">Ouvindo: Todas Juntas</span>
                   </div>
-                  <div id="player-stop-btn" class="ctrl-btn stop" role="button" title="Parar">
-                    <svg viewBox="0 0 24 24" width="12" height="12">
-                      <rect x="6" y="6" width="12" height="12" rx="2" fill="#e2e8f0"/>
-                    </svg>
-                  </div>
-                  <span id="player-mode-label" style="font-size:11px;color:#cbd5e1;font-weight:600;">Ouvindo: Todas Juntas</span>
+                  <span id="player-timecode" class="player-time">00:00 / 00:00</span>
                 </div>
-                <span id="player-timecode" class="player-time">00:00 / 00:00</span>
+
+                <div id="player-seek-track" class="seek-track" title="Clique para avançar ou voltar">
+                  <div id="player-seek-fill" class="seek-fill"></div>
+                </div>
+
+                <div class="preset-pills" style="margin-bottom:0;">
+                  <div id="listen-all" class="preset-pill active" role="button">Ouvir Juntas</div>
+                  <div id="listen-vocals" class="preset-pill" role="button">Só Voz</div>
+                  <div id="listen-inst" class="preset-pill" role="button">Só Instrumental</div>
+                </div>
               </div>
 
-              <div id="player-seek-track" class="seek-track" title="Clique para avançar ou voltar">
-                <div id="player-seek-fill" class="seek-fill"></div>
+              <div class="quick-row">
+                <div id="pick-all" class="chip-btn" role="button">Marcar Todas</div>
+                <div id="pick-vocals" class="chip-btn" role="button">Marcar Só Voz</div>
+                <div id="pick-inst" class="chip-btn" role="button">Marcar Sem Voz</div>
               </div>
 
-              <div class="preset-pills" style="margin-bottom:0;">
-                <div id="listen-all" class="preset-pill active" role="button">Ouvir Juntas</div>
-                <div id="listen-vocals" class="preset-pill" role="button">Só Voz</div>
-                <div id="listen-inst" class="preset-pill" role="button">Só Instrumental</div>
+              <div id="stems-list" class="stems-list"></div>
+
+              <div id="toggle-mute-original" class="toggle-row" role="button" tabindex="0">
+                <div class="toggle-left">
+                  <div class="toggle-ico">
+                    <svg viewBox="0 0 24 24" width="13" height="13">
+                      <path d="M11 4.5a1 1 0 0 0-1.65-.76L5.6 7H3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.6l3.75 3.26A1 1 0 0 0 11 19.5v-15zm5.7 4.8a1 1 0 0 0-1.4 1.4L17.6 13l-2.3 2.3a1 1 0 1 0 1.4 1.4L19 14.4l2.3 2.3a1 1 0 0 0 1.4-1.4L20.4 13l2.3-2.3a1 1 0 0 0-1.4-1.4L19 11.6l-2.3-2.3z" fill="#f43f5e"/>
+                    </svg>
+                  </div>
+                  <span class="toggle-text">Silenciar áudio original na timeline</span>
+                </div>
+                <div id="switch-mute-original" class="toggle-switch on">
+                  <div class="toggle-knob"></div>
+                </div>
               </div>
-            </div>
 
-            <div class="quick-row">
-              <div id="pick-all" class="chip-btn" role="button">Marcar Todas</div>
-              <div id="pick-vocals" class="chip-btn" role="button">Marcar Só Voz</div>
-              <div id="pick-inst" class="chip-btn" role="button">Marcar Sem Voz</div>
-            </div>
-
-            <div id="stems-list" class="stems-list"></div>
-
-            <div id="toggle-mute-original" class="toggle-row" role="button" tabindex="0">
-              <div class="toggle-left">
-                <div class="toggle-ico">
-                  <svg viewBox="0 0 24 24" width="13" height="13">
-                    <path d="M11 4.5a1 1 0 0 0-1.65-.76L5.6 7H3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.6l3.75 3.26A1 1 0 0 0 11 19.5v-15zm5.7 4.8a1 1 0 0 0-1.4 1.4L17.6 13l-2.3 2.3a1 1 0 1 0 1.4 1.4L19 14.4l2.3 2.3a1 1 0 0 0 1.4-1.4L20.4 13l2.3-2.3a1 1 0 0 0-1.4-1.4L19 11.6l-2.3-2.3z" fill="#f43f5e"/>
+              <div class="btn-row">
+                <div id="btn-send-timeline" class="btn-primary" role="button" tabindex="0">
+                  <svg class="btn-ico" viewBox="0 0 24 24" width="15" height="15">
+                    <path d="M12 3a1 1 0 0 1 1 1v10.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM4 19a1 1 0 1 1 0-2h16a1 1 0 1 1 0 2H4z" fill="#111215"/>
                   </svg>
+                  <span>Colocar Juntas na Timeline (Uma Sobre a Outra)</span>
                 </div>
-                <span class="toggle-text">Silenciar áudio original na timeline</span>
-              </div>
-              <div id="switch-mute-original" class="toggle-switch on">
-                <div class="toggle-knob"></div>
-              </div>
-            </div>
 
-            <div class="btn-row">
-              <div id="btn-send-timeline" class="btn-primary" role="button" tabindex="0">
-                <svg class="btn-ico" viewBox="0 0 24 24" width="15" height="15">
-                  <path d="M12 3a1 1 0 0 1 1 1v10.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM4 19a1 1 0 1 1 0-2h16a1 1 0 1 1 0 2H4z" fill="#111215"/>
-                </svg>
-                <span>Colocar Juntas na Timeline (Uma Sobre a Outra)</span>
-              </div>
+                <div class="split-tl-row">
+                  <div id="btn-only-vocals-tl" class="split-tl-btn" role="button">Só Voz na Timeline</div>
+                  <div id="btn-only-inst-tl" class="split-tl-btn" role="button">Só Instrumental na Timeline</div>
+                </div>
 
-              <div class="split-tl-row">
-                <div id="btn-only-vocals-tl" class="split-tl-btn" role="button">Só Voz na Timeline</div>
-                <div id="btn-only-inst-tl" class="split-tl-btn" role="button">Só Instrumental na Timeline</div>
-              </div>
-
-              <div id="btn-import-bin" class="btn-secondary" role="button" tabindex="0">
-                <svg class="btn-ico" viewBox="0 0 24 24" width="14" height="14">
-                  <path d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4z" fill="#FBBF24"/>
-                </svg>
-                <span>Apenas Importar no Projeto (Bin)</span>
+                <div id="btn-import-bin" class="btn-secondary" role="button" tabindex="0">
+                  <svg class="btn-ico" viewBox="0 0 24 24" width="14" height="14">
+                    <path d="M4 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4z" fill="#FBBF24"/>
+                  </svg>
+                  <span>Apenas Importar no Projeto (Bin)</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 3. EQUALIZADOR GRÁFICO & EFEITOS (NA MESMA ABA!) -->
-        <div class="card">
+        <!-- 3. EQUALIZADOR GRÁFICO & EFEITOS (ORGANIZADO NA SUB-ABA 3) -->
+        <div id="stems-view-eq" style="display:none;flex-direction:column;">
+          <div class="card">
           <div class="card-title">
             <span>Equalizador Gráfico &amp; Efeitos</span>
             <span id="eq-active-badge" class="badge">SEM FX</span>
@@ -3828,6 +3881,7 @@
               </svg>
               <span>Mandar para Timeline</span>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -5329,8 +5383,9 @@
 
         <div class="card">
           <div class="card-title">
-            <span>Fila &amp; Arquivos Baixados</span>
+            <span id="dl-history-title">Fila &amp; Baixados deste Projeto</span>
             <div style="display:flex;align-items:center;">
+              <span id="btn-dl-scope-all" class="badge" style="cursor:pointer;margin-right:5px;" title="Por padrão mostra só este projeto. Clique para incluir outros projetos.">Só Projeto</span>
               <span id="btn-dl-clear-queue" class="badge" style="display:none;cursor:pointer;margin-right:5px;border-color:rgba(245, 158, 11, 0.45);color:#FBBF24;">Limpar Fila</span>
               <span id="btn-dl-reset-dir" class="badge" style="display:none;cursor:pointer;margin-right:5px;border-color:rgba(239, 68, 68, 0.45);color:#FCA5A5;">Pasta Padrão</span>
               <span id="btn-dl-pick-dir" class="badge violet" style="cursor:pointer;margin-right:5px;">Pasta...</span>

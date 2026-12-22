@@ -336,6 +336,7 @@ export interface DownloadedMediaItem {
   platform: DownloadPlatform;
   isAudio: boolean;
   subFolder?: "Áudios" | "Vídeos" | "Raiz";
+  projectFolder?: string;
   ext: string;
   sizeMb: number;
 }
@@ -344,17 +345,28 @@ export async function inspectDownloadUrlOnEngine(url: string): Promise<DownloadI
   return postJson<DownloadInspectResult>("/downloads/inspect", { url });
 }
 
-export async function listDownloadsOnEngine(customDir?: string): Promise<{
+export async function listDownloadsOnEngine(
+  customDir?: string,
+  opts?: { projectName?: string; includeAllProjects?: boolean }
+): Promise<{
   downloadDir: string;
+  projectScopeDir: string;
+  projectFolder: string;
   audioDir: string;
   videoDir: string;
   ytDlpReady: boolean;
   items: DownloadedMediaItem[];
 }> {
-  const qs = customDir ? `?customDir=${encodeURIComponent(customDir)}` : "";
+  const params = new URLSearchParams();
+  if (customDir) params.set("customDir", customDir);
+  if (opts?.projectName) params.set("projectName", opts.projectName);
+  if (opts?.includeAllProjects) params.set("allProjects", "1");
+  const qs = params.toString() ? `?${params.toString()}` : "";
   const res = await fetch(`${ENGINE_BASE_URL}/downloads/list${qs}`);
   const data = (await res.json()) as {
     downloadDir?: string;
+    projectScopeDir?: string;
+    projectFolder?: string;
     audioDir?: string;
     videoDir?: string;
     ytDlpReady?: boolean;
@@ -366,6 +378,8 @@ export async function listDownloadsOnEngine(customDir?: string): Promise<{
   }
   return {
     downloadDir: data.downloadDir || "",
+    projectScopeDir: data.projectScopeDir || data.downloadDir || "",
+    projectFolder: data.projectFolder || "Geral",
     audioDir: data.audioDir || "",
     videoDir: data.videoDir || "",
     ytDlpReady: Boolean(data.ytDlpReady),
@@ -379,6 +393,7 @@ export async function startDownloadOnEngine(payload: {
   platformHint?: DownloadPlatform;
   titleHint?: string;
   outputDir?: string;
+  projectName?: string;
 }): Promise<string> {
   const data = await postJson<{ jobId: string }>("/downloads/start", payload);
   return data.jobId;

@@ -1180,3 +1180,86 @@ export async function replaceAutoEditClipRotationOnTimeline(params: {
   await sequence.setPlayerPosition(destTick).catch(() => false);
   return swapped;
 }
+
+export interface ProjectBinMediaItem {
+  name: string;
+  mediaPath: string;
+  binPath: string;
+  ext: string;
+  isAudio: boolean;
+}
+
+/**
+ * Recursively lists valid audio and video media clips currently imported in the
+ * active Premiere Pro Project Bins (Aba Projeto / Compartilhamento).
+ */
+export async function listProjectBinMediaItems(): Promise<{
+  projectName: string;
+  items: ProjectBinMediaItem[];
+}> {
+  const project = await ppro.Project.getActiveProject();
+  if (!project) {
+    return { projectName: "Nenhum projeto", items: [] };
+  }
+
+  const rootItem = await project.getRootItem();
+  const rootChildren = await rootItem.getItems();
+  const queue: Array<{ item: ProjectItem; binPath: string }> = rootChildren.map((it) => ({
+    item: it,
+    binPath: "Raiz",
+  }));
+
+  const items: ProjectBinMediaItem[] = [];
+  const seenPaths = new Set<string>();
+
+  for (let i = 0; i < queue.length && i < 1200; i++) {
+    const { item, binPath } = queue[i];
+    const folder = ppro.FolderItem.cast(item);
+    if (folder) {
+      const nextBin = binPath === "Raiz" ? folder.name : `${binPath} / ${folder.name}`;
+      const children = await folder.getItems();
+      for (const child of children) {
+        queue.push({ item: child, binPath: nextBin });
+      }
+      continue;
+    }
+
+    const clip = ppro.ClipProjectItem.cast(item);
+    if (!clip) continue;
+    const mediaPath = await clip.getMediaFilePath().catch(() => "");
+    if (!mediaPath) continue;
+
+    const norm = mediaPath.replace(/\\/g, "/").toLowerCase();
+    if (seenPaths.has(norm)) continue;
+
+    const extMatch = /\.([a-z0-9]+)$/i.exec(mediaPath);
+    const ext = (extMatch?.[1] || "").toLowerCase();
+    if (!/^(wav|mp3|m4a|aac|flac|ogg|wma|aif|aiff|mp4|mov|m4v|mkv|mts|m2ts|avi|mxf)$/.test(ext)) {
+      continue;
+    }
+
+    seenPaths.add(norm);
+    const isAudio = /^(wav|mp3|m4a|aac|flac|ogg|wma|aif|aiff)$/.test(ext);
+    items.push({
+      name: item.name || mediaPath.split(/[/\\]/).pop() || "Mídia",
+      mediaPath,
+      binPath,
+      ext: ext.toUpperCase(),
+      isAudio,
+    });
+  }
+
+  // Show audio tracks and DropCut Downloads bins at the top
+  items.sort((a, b) => {
+    if (a.isAudio !== b.isAudio) return a.isAudio ? -1 : 1;
+    const aDl = a.binPath.toLowerCase().includes("dropcut") ? 0 : 1;
+    const bDl = b.binPath.toLowerCase().includes("dropcut") ? 0 : 1;
+    if (aDl !== bDl) return aDl - bDl;
+    return a.name.localeCompare(b.name);
+  });
+
+  return {
+    projectName: project.name || "Projeto aberto",
+    items: items.slice(0, 120),
+  };
+}

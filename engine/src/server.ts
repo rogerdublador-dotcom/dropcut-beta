@@ -1138,7 +1138,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && urlPath === "/downloads/list") {
       const customDir = parsedUrl.searchParams.get("customDir") || undefined;
-      const result = await listDownloadedMedia(customDir);
+      const projectName = parsedUrl.searchParams.get("projectName") || undefined;
+      const includeAllProjects = parsedUrl.searchParams.get("allProjects") === "1";
+      const result = await listDownloadedMedia(customDir, { projectName, includeAllProjects });
       sendJson(res, 200, result);
       return;
     }
@@ -1161,6 +1163,7 @@ const server = http.createServer(async (req, res) => {
         platformHint?: DownloadPlatform;
         titleHint?: string;
         outputDir?: string;
+        projectName?: string;
       }>(req);
       if (!body.url || !body.url.trim()) {
         sendJson(res, 400, { error: "url is required" });
@@ -1185,6 +1188,7 @@ const server = http.createServer(async (req, res) => {
         platformHint: platform,
         titleHint: body.titleHint,
         outputDir: body.outputDir,
+        projectName: body.projectName,
       });
       sendJson(res, 202, { jobId: dlJob.id });
       return;

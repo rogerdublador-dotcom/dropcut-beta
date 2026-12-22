@@ -39,6 +39,7 @@ import {
   getSelectedVideoClipFrameInfo,
   importFilesIntoActiveProjectBin,
   importFilesIntoDropCutBin,
+  listProjectBinMediaItems,
   markBestMusicPartOnTimeline,
   placeAudioFileAtPlayhead,
   placeDownloadedMediaAtPlayhead,
@@ -47,6 +48,7 @@ import {
   removeMarkersFromSequence,
   removeOriginalAutoEditClipsFromTimeline,
   replaceAutoEditClipRotationOnTimeline,
+  type ProjectBinMediaItem,
   type SelectedTimelineAudioInfo,
 } from "./src/premiere/timeline";
 import {
@@ -678,6 +680,14 @@ let sfxManualStopRequested = false;
 let sfxLoadSeqToken = 0;
 let sfxRenderLimit = 30;
 let lastPremiereCtxKey = "";
+let currentPremiereProjectName = "";
+
+// Stems organized sub-tabs & Premiere Bin picker state
+let stemsSubTab: "sep" | "player" | "eq" = "sep";
+let stemsSourceMode: "bin" | "timeline" | "pc" = "bin";
+let stemsBinItems: ProjectBinMediaItem[] = [];
+let stemsBinFilter = "Todos";
+let selectedBinMediaPath: string | null = null;
 
 // Downloads state
 interface DlQueueEntry {
@@ -688,6 +698,7 @@ interface DlQueueEntry {
   format: DownloadFormat;
   isAudio: boolean;
   subFolder: "Áudios" | "Vídeos";
+  projectName?: string;
   saveToBin: boolean;
   outputDir?: string;
   status: "queued" | "downloading" | "converting" | "done" | "error";
@@ -702,6 +713,7 @@ let pendingDownloadPreview: DownloadInspectResult | null = null;
 let dlSelectedKind: "audio" | "video" = "audio";
 let dlSelectedFormat: DownloadFormat = "audio-wav";
 let dlHistoryFilter = "Todos";
+let dlShowAllProjects = false;
 let dlSaveToPremiereBin = false;
 let customDownloadDir: string | undefined = safeReadPref("dropcut.customDownloadDir");
 let downloadedItems: DownloadedMediaItem[] = [];
@@ -1076,6 +1088,12 @@ function switchTab(targetBtnId: string): void {
   }
   if (targetBtnId === "tab-btn-downloads") {
     void refreshDownloadsList();
+  }
+  if (targetBtnId === "tab-btn-stems") {
+    void refreshStemsBinList();
+    if (stemsSubTab === "eq") {
+      renderEqGraph();
+    }
   }
   if (targetBtnId === "tab-btn-sfx" && sfxItems.length === 0) {
     void refreshSfxList();
@@ -5020,6 +5038,13 @@ async function refreshEngineStatus(): Promise<boolean> {
 async function refreshPremiereContext(): Promise<void> {
   try {
     const ctx = await getActiveContextSummary();
+    const projectChanged = ctx.projectName !== currentPremiereProjectName;
+    if (projectChanged) {
+      currentPremiereProjectName = ctx.projectName;
+      renderDownloadQueue();
+      void refreshDownloadsList();
+      void refreshStemsBinList();
+    }
     const key = `${ctx.projectName}::${ctx.sequenceName}::${ctx.selectionName}`;
     if (key === lastPremiereCtxKey) return;
     lastPremiereCtxKey = key;
@@ -5131,6 +5156,113 @@ async function sendSelectedStemsToTimeline(onlyImportToBin = false): Promise<voi
   await sendSpecificStemsToTimeline(chosenStems, "Faixas juntas na timeline");
 }
 
+function switchStemsSubTab(next: "sep" | "player" | "eq"): void {
+  stemsSubTab = next;
+  $("stems-subtab-sep").classList.toggle("active", next === "sep");
+  $("stems-subtab-player").classList.toggle("active", next === "player");
+  $("stems-subtab-eq").classList.toggle("active", next === "eq");
+
+  $("stems-view-sep").style.display = next === "sep" ? "flex" : "none";
+  $("stems-view-player").style.display = next === "player" ? "flex" : "none";
+  $("stems-view-eq").style.display = next === "eq" ? "flex" : "none";
+
+  if (next === "eq") {
+    renderEqGraph();
+  }
+}
+
+function setStemsSourceMode(mode: "bin" | "timeline" | "pc"): void {
+  stemsSourceMode = mode;
+  $("stems-src-bin").classList.toggle("active", mode === "bin");
+  $("stems-src-tl").classList.toggle("active", mode === "timeline");
+  $("stems-src-pc").classList.toggle("active", mode === "pc");
+
+  $("stems-bin-box").style.display = mode === "bin" ? "flex" : "none";
+  $("stems-tl-box").style.display = mode === "timeline" ? "flex" : "none";
+  $("stems-pc-box").style.display = mode === "pc" ? "flex" : "none";
+}
+
+function renderStemsBinList(): void {
+  const listEl = $("stems-bin-list");
+  let filtered = stemsBinItems;
+  if (stemsBinFilter === "Áudios") {
+    filtered = stemsBinItems.filter((i) => i.isAudio);
+  } else if (stemsBinFilter === "Vídeos") {
+    filtered = stemsBinItems.filter((i) => !i.isAudio);
+  } else if (stemsBinFilter === "DropCut") {
+    filtered = stemsBinItems.filter((i) => i.binPath.toLowerCase().includes("dropcut"));
+  }
+
+  $("stems-bin-count-badge").textContent = `${filtered.length} ite${filtered.length === 1 ? "m" : "ns"}`;
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-box" style="padding:10px;">Nenhum arquivo nesta Bin. Importe músicas/vídeos no projeto ou clique em <b>↻ Ler Bins</b>.</div>`;
+    return;
+  }
+
+  if (!selectedBinMediaPath || !filtered.some((i) => i.mediaPath === selectedBinMediaPath)) {
+    selectedBinMediaPath = filtered[0].mediaPath;
+  }
+
+  listEl.innerHTML = "";
+  for (const item of filtered) {
+    const isSel = item.mediaPath === selectedBinMediaPath;
+    const card = document.createElement("div");
+    card.className = `stem-card${isSel ? " checked" : ""}`;
+    card.style.cursor = "pointer";
+    card.style.padding = "7px 9px";
+    card.style.marginBottom = "4px";
+
+    const left = document.createElement("div");
+    left.className = "stem-left";
+    left.style.marginRight = "6px";
+
+    const chk = document.createElement("div");
+    chk.className = `stem-check-box${isSel ? " on" : ""}`;
+    chk.textContent = isSel ? "✓" : "";
+
+    const info = document.createElement("div");
+    info.className = "stem-info";
+    const title = document.createElement("div");
+    title.className = "stem-title";
+    title.style.overflow = "hidden";
+    title.style.textOverflow = "ellipsis";
+    title.style.whiteSpace = "nowrap";
+    title.textContent = item.name;
+    const meta = document.createElement("div");
+    meta.className = "stem-file";
+    meta.textContent = `Bin: ${item.binPath}`;
+    info.appendChild(title);
+    info.appendChild(meta);
+
+    left.appendChild(chk);
+    left.appendChild(info);
+
+    const badge = document.createElement("span");
+    badge.className = `badge${item.isAudio ? " cyan" : ""}`;
+    badge.textContent = `${item.isAudio ? "Áudio" : "Vídeo"} • ${item.ext}`;
+
+    card.appendChild(left);
+    card.appendChild(badge);
+    card.addEventListener("click", () => {
+      selectedBinMediaPath = item.mediaPath;
+      renderStemsBinList();
+    });
+    listEl.appendChild(card);
+  }
+}
+
+async function refreshStemsBinList(): Promise<void> {
+  try {
+    const res = await listProjectBinMediaItems();
+    stemsBinItems = res.items;
+    $("stems-bin-proj-label").textContent = `Bins: ${res.projectName.replace(/\.prproj$/i, "")}`;
+    renderStemsBinList();
+  } catch {
+    // Ignore transient Premiere modal states
+  }
+}
+
 async function activateNewSession(newSession: StemSession): Promise<void> {
   sessions.unshift(newSession);
   activeSessionId = newSession.id;
@@ -5140,9 +5272,11 @@ async function activateNewSession(newSession: StemSession): Promise<void> {
   targetProfiles.clear();
   lastProcessedAudioPath = null;
   $("afx-result-box").style.display = "none";
+  $("stems-subtab-count").textContent = `(${newSession.outputs.length})`;
   renderEqGraph();
   updateAudioFxActiveUi(null, null);
   renderTracksSection();
+  switchStemsSubTab("player");
 
   try {
     await loadSessionIntoPlayer(newSession, true);
@@ -5271,10 +5405,19 @@ function setDownloadProgress(visible: boolean, pct = 0, stage = ""): void {
 function renderDownloadQueue(): void {
   const queueEl = $("dl-queue-list");
   const clearBtn = $("btn-dl-clear-queue");
-  const hasCompletedOrError = dlQueue.some((q) => q.status === "done" || q.status === "error");
+  const visibleQueue = dlShowAllProjects
+    ? dlQueue
+    : dlQueue.filter(
+        (q) =>
+          !currentPremiereProjectName ||
+          !q.projectName ||
+          q.projectName === currentPremiereProjectName
+      );
+
+  const hasCompletedOrError = visibleQueue.some((q) => q.status === "done" || q.status === "error");
   clearBtn.style.display = hasCompletedOrError ? "inline-flex" : "none";
 
-  if (dlQueue.length === 0) {
+  if (visibleQueue.length === 0) {
     queueEl.style.display = "none";
     queueEl.innerHTML = "";
     return;
@@ -5283,7 +5426,7 @@ function renderDownloadQueue(): void {
   queueEl.style.display = "flex";
   queueEl.innerHTML = "";
 
-  dlQueue.forEach((item, idx) => {
+  visibleQueue.forEach((item, idx) => {
     const card = document.createElement("div");
     card.className = "stem-card";
     card.style.flexDirection = "column";
@@ -5393,13 +5536,24 @@ function renderDownloadQueue(): void {
 
 async function refreshDownloadsList(): Promise<void> {
   try {
-    const res = await listDownloadsOnEngine(customDownloadDir);
+    const res = await listDownloadsOnEngine(customDownloadDir, {
+      projectName: currentPremiereProjectName,
+      includeAllProjects: dlShowAllProjects,
+    });
     downloadedItems = res.items;
     $("dl-engine-badge").textContent = res.ytDlpReady
       ? "YT • TT • IG • SPOTIFY PRONTO"
       : "YT-DLP AUSENTE";
-    $("dl-folder-hint").textContent =
-      `Base: ${res.downloadDir}  |  Áudios -> ${res.audioDir}  |  Vídeos -> ${res.videoDir}`;
+    $("dl-history-title").textContent = dlShowAllProjects
+      ? "Fila & Baixados (Todos Projetos)"
+      : `Fila & Baixados (${res.projectFolder})`;
+    const scopePill = $("btn-dl-scope-all");
+    scopePill.textContent = dlShowAllProjects ? "Todos Projetos" : `Só ${res.projectFolder}`;
+    scopePill.style.borderColor = dlShowAllProjects ? "#F59E0B" : "#333846";
+    scopePill.style.color = dlShowAllProjects ? "#FBBF24" : "#9CA3AF";
+    const hintEl = $("dl-folder-hint");
+    hintEl.textContent = `📁 Pasta do projeto "${res.projectFolder}": Áudios/ e Vídeos/`;
+    hintEl.title = `Base: ${res.projectScopeDir}\nÁudios: ${res.audioDir}\nVídeos: ${res.videoDir}`;
     renderDownloadsList();
   } catch (err) {
     logMsg(err instanceof Error ? err.message : String(err), "err");
@@ -5509,9 +5663,10 @@ function renderDownloadsList(): void {
     top.style.justifyContent = "space-between";
     top.style.alignItems = "center";
     top.style.marginBottom = "6px";
-    const subTag = item.subFolder ? `${item.subFolder}/ • ` : "";
+    const projTag = dlShowAllProjects && item.projectFolder ? `${item.projectFolder}/` : "";
+    const subTag = item.subFolder ? `${projTag}${item.subFolder}/ • ` : "";
     top.innerHTML = `
-      <span class="stem-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:175px;">${item.name}</span>
+      <span class="stem-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px;">${item.name}</span>
       <span class="badge">${subTag}${item.platform} • ${item.ext} • ${item.sizeMb}MB</span>
     `;
     card.appendChild(top);
@@ -5543,50 +5698,15 @@ function renderDownloadsList(): void {
       actions.appendChild(playBtn);
     }
 
-    const sep2Btn = document.createElement("div");
-    sep2Btn.className = "split-tl-btn";
-    sep2Btn.setAttribute("role", "button");
-    sep2Btn.style.backgroundColor = "#7c3aed";
-    sep2Btn.style.borderColor = "#8b5cf6";
-    sep2Btn.textContent = "✂ Voz / Beat";
-    sep2Btn.addEventListener("click", () => {
-      currentStemMode = "2stems";
-      $("mode-2stems").classList.add("selected");
-      $("mode-4stems").classList.remove("selected");
-      renderTrackMap();
-      switchTab("tab-btn-stems");
-      void runSeparationOnLocalFile(item.filePath, "2stems");
-    });
-
-    const sep4Btn = document.createElement("div");
-    sep4Btn.className = "split-tl-btn";
-    sep4Btn.setAttribute("role", "button");
-    sep4Btn.textContent = "4 Stems";
-    sep4Btn.addEventListener("click", () => {
-      currentStemMode = "4stems";
-      $("mode-4stems").classList.add("selected");
-      $("mode-2stems").classList.remove("selected");
-      renderTrackMap();
-      switchTab("tab-btn-stems");
-      void runSeparationOnLocalFile(item.filePath, "4stems");
-    });
-
-    actions.appendChild(sep2Btn);
-    actions.appendChild(sep4Btn);
-    card.appendChild(actions);
-
-    const actions2 = document.createElement("div");
-    actions2.className = "split-tl-row";
-    actions2.style.marginTop = "5px";
-    actions2.style.marginBottom = "0";
-
     const binBtn = document.createElement("div");
     binBtn.className = "split-tl-btn";
     binBtn.setAttribute("role", "button");
-    binBtn.textContent = "📁 Aba Compartilhamento (Bin)";
+    binBtn.textContent = "📁 p/ Bin";
+    binBtn.title = 'Importar para a Bin "DropCut Downloads" deste projeto';
     binBtn.addEventListener("click", async () => {
       try {
         await sendDownloadedFileToPremiereBin(item.filePath, item.name);
+        void refreshStemsBinList();
       } catch (err) {
         logMsg(err instanceof Error ? err.message : String(err), "err");
       }
@@ -5605,9 +5725,26 @@ function renderDownloadsList(): void {
       }
     });
 
-    actions2.appendChild(binBtn);
-    actions2.appendChild(tlBtn);
-    card.appendChild(actions2);
+    const sep2Btn = document.createElement("div");
+    sep2Btn.className = "split-tl-btn";
+    sep2Btn.setAttribute("role", "button");
+    sep2Btn.style.backgroundColor = "#7c3aed";
+    sep2Btn.style.borderColor = "#8b5cf6";
+    sep2Btn.textContent = "✂ Voz/Beat";
+    sep2Btn.addEventListener("click", () => {
+      currentStemMode = "2stems";
+      $("mode-2stems").classList.add("selected");
+      $("mode-4stems").classList.remove("selected");
+      renderTrackMap();
+      switchTab("tab-btn-stems");
+      switchStemsSubTab("sep");
+      void runSeparationOnLocalFile(item.filePath, "2stems");
+    });
+
+    actions.appendChild(binBtn);
+    actions.appendChild(tlBtn);
+    actions.appendChild(sep2Btn);
+    card.appendChild(actions);
     list.appendChild(card);
   }
 }
@@ -5673,6 +5810,7 @@ async function processDownloadQueue(): Promise<void> {
           platformHint: next.platform,
           titleHint: next.title,
           outputDir: next.outputDir,
+          projectName: next.projectName,
         });
 
         let finishedFile = "";
@@ -5745,6 +5883,7 @@ async function runConfirmDownload(): Promise<void> {
     format: dlSelectedFormat,
     isAudio,
     subFolder,
+    projectName: currentPremiereProjectName || undefined,
     saveToBin: dlSaveToPremiereBin,
     outputDir: customDownloadDir,
     status: "queued",
@@ -6008,6 +6147,41 @@ function setupControls(): void {
     void refreshEngineStatus().then((ok) => {
       logMsg(ok ? "Motor conectado!" : "Motor offline em 127.0.0.1:48720", ok ? "ok" : "err");
     });
+  });
+
+  // Organized Stems Sub-Tabs + Premiere Bin Picker
+  $("stems-subtab-sep").addEventListener("click", () => switchStemsSubTab("sep"));
+  $("stems-subtab-player").addEventListener("click", () => switchStemsSubTab("player"));
+  $("stems-subtab-eq").addEventListener("click", () => switchStemsSubTab("eq"));
+
+  $("stems-src-bin").addEventListener("click", () => {
+    setStemsSourceMode("bin");
+    void refreshStemsBinList();
+  });
+  $("stems-src-tl").addEventListener("click", () => setStemsSourceMode("timeline"));
+  $("stems-src-pc").addEventListener("click", () => setStemsSourceMode("pc"));
+
+  $("btn-stems-scan-bin").addEventListener("click", () => {
+    void refreshStemsBinList().then(() => {
+      logMsg(`Bins lidas: ${stemsBinItems.length} arquivo(s) encontrado(s).`, "ok");
+    });
+  });
+
+  document.querySelectorAll(".stems-bin-filter").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      stemsBinFilter = pill.getAttribute("data-binfilter") || "Todos";
+      document.querySelectorAll(".stems-bin-filter").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      renderStemsBinList();
+    });
+  });
+
+  $("btn-stems-run-bin").addEventListener("click", () => {
+    if (!selectedBinMediaPath) {
+      logMsg("Selecione um áudio ou vídeo na lista da Bin primeiro.", "err");
+      return;
+    }
+    void runSeparationOnLocalFile(selectedBinMediaPath);
   });
 
   $("btn-separate-timeline").addEventListener("click", () => void runTimelineStemSeparation());
@@ -6851,6 +7025,12 @@ function setupControls(): void {
       pendingDownloadPreview = null;
       renderDownloadPreviewCard();
     }
+  });
+
+  $("btn-dl-scope-all").addEventListener("click", () => {
+    dlShowAllProjects = !dlShowAllProjects;
+    renderDownloadQueue();
+    void refreshDownloadsList();
   });
 
   $("btn-dl-clear-queue").addEventListener("click", () => {
