@@ -5290,6 +5290,7 @@ async function runTimelineStemSeparation(): Promise<void> {
   isBusy = true;
   setBtnDisabled("btn-separate-timeline", true);
   setBtnDisabled("btn-separate-file", true);
+  setBtnDisabled("btn-stems-run-bin", true);
 
   try {
     const online = await refreshEngineStatus();
@@ -5329,6 +5330,7 @@ async function runTimelineStemSeparation(): Promise<void> {
   } finally {
     setBtnDisabled("btn-separate-timeline", false);
     setBtnDisabled("btn-separate-file", false);
+    setBtnDisabled("btn-stems-run-bin", false);
     isBusy = false;
   }
 }
@@ -5341,6 +5343,7 @@ async function runSeparationOnLocalFile(
   isBusy = true;
   setBtnDisabled("btn-separate-timeline", true);
   setBtnDisabled("btn-separate-file", true);
+  setBtnDisabled("btn-stems-run-bin", true);
 
   const chosenMode = modeOverride ?? currentStemMode;
   try {
@@ -5378,6 +5381,7 @@ async function runSeparationOnLocalFile(
   } finally {
     setBtnDisabled("btn-separate-timeline", false);
     setBtnDisabled("btn-separate-file", false);
+    setBtnDisabled("btn-stems-run-bin", false);
     isBusy = false;
   }
 }
@@ -5797,7 +5801,7 @@ async function processDownloadQueue(): Promise<void> {
       next.progress = 5;
       next.stage = `Conectando em ${next.platform}...`;
       renderDownloadQueue();
-      setDownloadProgress(true, 5, `Baixando "${next.title}"...`);
+      setGlobalLoader(true, `[${next.subFolder}] Conectando em ${next.platform}...`, 5);
 
       try {
         const online = await refreshEngineStatus();
@@ -5821,7 +5825,7 @@ async function processDownloadQueue(): Promise<void> {
           next.stage = job.stage;
           if (job.status === "converting") next.status = "converting";
           renderDownloadQueue();
-          setDownloadProgress(true, job.progress, `[${next.subFolder}] ${job.stage}`);
+          setGlobalLoader(true, `[${next.subFolder}] ${job.stage}`, job.progress);
 
           if (job.status === "done") {
             finishedFile = job.fileName || job.filePath || "";
@@ -8448,38 +8452,12 @@ async function maybeShowWelcomeTourOnFirstRun(): Promise<void> {
 function setupUxpDockedScrollSupport(): void {
   const mainContent = document.getElementById("main-content");
   const sfxScrollWrap = document.querySelector("#tab-sfx .sfx-scroll-wrap") as HTMLElement | null;
-  let lastVh = -1;
 
-  const syncViewportLayout = () => {
-    const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-    if (vh <= 0 || vh === lastVh) return;
-    lastVh = vh;
-
-    if (vh > 320) {
-      document.documentElement.style.height = `${vh}px`;
-      document.body.style.height = `${vh}px`;
-    } else {
-      document.documentElement.style.height = "";
-      document.body.style.height = "";
-    }
-  };
-
-  syncViewportLayout();
-  setTimeout(syncViewportLayout, 200);
-  setTimeout(syncViewportLayout, 800);
-
-  window.addEventListener("resize", () => {
-    lastVh = -1;
-    syncViewportLayout();
-  });
-
-  // In UXP docked panels, changing tabs or opening drawers can require a fresh scroll bounds check
-  document.querySelectorAll(".nav-tool").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      lastVh = -1;
-      setTimeout(syncViewportLayout, 40);
-    });
-  });
+  // IMPORTANT: Never override documentElement/body style.height with window.innerHeight in Adobe UXP:
+  // under Windows DPI scaling (125%/150%) or floating windows, window.innerHeight exceeds the CSS
+  // viewport and clips the footer / breaks native scrolling! Pure CSS height:100vh handles sizing.
+  document.documentElement.style.height = "";
+  document.body.style.height = "";
 
   const subpixelRemainder = new WeakMap<HTMLElement, number>();
 

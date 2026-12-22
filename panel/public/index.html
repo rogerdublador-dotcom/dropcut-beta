@@ -13,25 +13,15 @@
         box-sizing: border-box;
       }
 
-      html {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        padding: 0;
-        overflow: hidden;
-      }
-
       body {
         margin: 0;
         padding: 0;
-        width: 100%;
         background-color: #111215;
         color: #F3F4F6;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         font-size: 12px;
         line-height: 1.4;
-        height: 100%;
-        min-height: 0;
+        height: 100vh;
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -508,41 +498,10 @@
         min-height: 0;
         display: flex;
         flex-direction: column;
-        overflow-y: scroll;
+        overflow-y: auto;
         overflow-x: hidden;
         padding: 10px 10px 16px 10px;
         outline: none;
-        scrollbar-width: thin;
-        scrollbar-color: #4B5563 #111215;
-      }
-
-      .content::-webkit-scrollbar,
-      .sfx-scroll-wrap::-webkit-scrollbar,
-      .stems-list::-webkit-scrollbar,
-      .log-box::-webkit-scrollbar {
-        width: 8px;
-      }
-
-      .content::-webkit-scrollbar-track,
-      .sfx-scroll-wrap::-webkit-scrollbar-track,
-      .stems-list::-webkit-scrollbar-track,
-      .log-box::-webkit-scrollbar-track {
-        background: #111215;
-      }
-
-      .content::-webkit-scrollbar-thumb,
-      .sfx-scroll-wrap::-webkit-scrollbar-thumb,
-      .stems-list::-webkit-scrollbar-thumb,
-      .log-box::-webkit-scrollbar-thumb {
-        background-color: #3B4252;
-        border-radius: 4px;
-      }
-
-      .content::-webkit-scrollbar-thumb:hover,
-      .sfx-scroll-wrap::-webkit-scrollbar-thumb:hover,
-      .stems-list::-webkit-scrollbar-thumb:hover,
-      .log-box::-webkit-scrollbar-thumb:hover {
-        background-color: #F59E0B;
       }
 
       .tab-panel {
@@ -567,7 +526,7 @@
       .sfx-scroll-wrap {
         flex: 1 1 0%;
         min-height: 0;
-        overflow-y: scroll;
+        overflow-y: auto;
         overflow-x: hidden;
         padding-right: 2px;
       }
@@ -2984,28 +2943,6 @@
         }
         .status-footer {
           padding: 4px 12px;
-        }
-      }
-
-      @media (max-height: 320px) {
-        html,
-        body {
-          height: auto;
-          min-height: 100%;
-          overflow-y: scroll;
-          overflow-x: hidden;
-        }
-        .content {
-          flex: 0 0 auto;
-          overflow-y: visible;
-        }
-        #tab-sfx.tab-panel.active {
-          flex: 0 0 auto;
-          overflow: visible;
-        }
-        .sfx-scroll-wrap {
-          flex: 0 0 auto;
-          overflow-y: visible;
         }
       }
     </style>
